@@ -17,4 +17,4 @@ npm test        # 用本機 Chrome 實際轉檔測試
 npm start       # http://localhost:5188
 ```
 
-授權：本專案程式碼以 MIT 授權釋出；內含的第三方套件與字型見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+授權：內含的第三方套件與字型見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
