@@ -4,14 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>百寶箱 FileKit</title>
-<link rel="icon" href="data:,">
+<link rel="icon" href="/*FAVICON*/">
 <style>/*STYLE*/</style>
 <script>try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch { /* 無痕模式 */ }</script>
 </head>
 <body>
 <main>
   <header class="top">
-    <h1>百寶箱 <span class="en">FileKit</span></h1>
+    <h1><span class="logo" aria-hidden="true"><i class="l-fill"></i><i class="l-line"></i></span>百寶箱 <span class="en">FileKit</span></h1>
     <div class="formats theme" role="radiogroup" aria-label="配色">
       <label><input type="radio" name="theme" value="light" aria-label="淺色"><span aria-hidden="true">☀</span><span class="tl">淺色</span></label>
       <label><input type="radio" name="theme" value="dark" aria-label="深色"><span aria-hidden="true">☾</span><span class="tl">深色</span></label>
@@ -22,7 +22,7 @@
       <section id="drop" class="drop empty" aria-label="檔案"><!-- 一開始就是空的，避免程式載入後版面跳動 -->
         <ul id="list" class="list"></ul>
         <div class="pickbar">
-          <div class="hero" aria-hidden="true"><i class="h-shadow"></i><i class="h-tint"></i><i class="h-paper"></i><i class="h-front"></i><i class="h-line"></i><i class="h-spark"></i></div>
+          <div class="hero" aria-hidden="true"><i class="h-shadow"></i><i class="h-tint"></i><i class="h-back"></i><i class="h-paper"></i><i class="h-pline"></i><i class="h-front"></i><i class="h-line"></i><i class="h-spark"></i></div>
           <button id="add" class="add" type="button">選擇檔案</button>
           <button id="addDir" class="add" type="button">選擇資料夾</button>
           <span id="hint" class="hint">或把任何檔案、資料夾拖到這裡</span>

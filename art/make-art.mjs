@@ -46,18 +46,18 @@ const hero = {
   // 箱子與紙張的淡色底
   tint: fill(H, '<path d="M40 70 L30 40 Q100 31 170 40 L160 70 Z"/>'),
   front: fill(H, '<path d="M35 70 Q100 62 165 70 L157 117 Q100 121 43 117 Z"/>'),
-  paper: fill(H, `<path d="M50 32 L92 25 L100 80 L58 87 Z"/><path d="M104 27 L146 33 L140 88 L98 82 Z"/>`),
-  // 線稿
+  paper: fill(H, `<path d="M50 26 L92 19 L100 80 L58 87 Z"/><path d="M104 21 L146 27 L140 88 L98 82 Z"/>`),
+  // 線稿分三層：箱子後緣（被紙蓋住）、紙張、箱子前面（蓋住紙的下半）
+  back: line(H, '<path d="M40 68 L30 40 Q100 31 170 40 L160 68"/>', 2.6),
+  pline: line(H, `<path d="M50 26 Q71 22 92 19 Q95 44 97.5 66"/><path d="M50 26 Q53 48 55.5 68"/><path d="M58 36 L86 31.5"/><path d="M60 44 L84 40.5"/><path d="M61.5 52 L78 49.5"/>
+    <path d="M104 21 Q125 24 146 27 Q144 47 142.5 67"/><path d="M104 21 Q102 44 101 66"/><path d="M107 52 L116 41 L123 48 L127 44 L135 54"/><circle cx="129" cy="34.5" r="4"/>`, 2.6),
   line: line(H, `
-    <path d="M40 68 L30 40 Q100 31 170 40 L160 68"/>
-    <path d="M50 32 Q71 28 92 25 Q95 46 97 66"/><path d="M50 32 Q53 52 55.5 68"/><path d="M58 42 L86 37.5"/><path d="M60 50 L84 46.5"/><path d="M61.5 58 L78 55.5"/>
-    <path d="M104 27 Q125 30 146 33 Q144 50 142.5 67"/><path d="M104 27 Q102 46 101 66"/><path d="M107 58 L116 47 L123 54 L127 50 L135 60"/><circle cx="129" cy="40.5" r="4"/>
     <path d="M36 70 Q100 62 164 70"/><path d="M36 70 Q100 75 164 70 L157 117 Q100 121 43 117 Z"/>
     <path d="M91 74 L109 74 L108.5 86 Q100 88 91.5 86 Z"/><path d="M100 79 L100 82"/>
     <path d="M62 96 Q68 95 74 96"/><path d="M126 96 Q132 95 138 96"/>`, 2.6),
   // 閃光與動態線（主色）
-  spark: fill(H, `<path d="M158 10 L161 18 L169 21 L161 24 L158 32 L155 24 L147 21 L155 18 Z"/><path d="M40 14 L42 19 L47 21 L42 23 L40 28 L38 23 L33 21 L38 19 Z"/>
-    <circle cx="176" cy="44" r="2.4"/><circle cx="25" cy="44" r="2"/>`),
+  spark: fill(H, `<path d="M167 8 L170 16 L178 19 L170 22 L167 30 L164 22 L156 19 L164 16 Z"/><path d="M40 14 L42 19 L47 21 L42 23 L40 28 L38 23 L33 21 L38 19 Z"/>
+    <circle cx="183" cy="48" r="2.4"/><circle cx="25" cy="44" r="2"/>`),
 };
 
 /* ---------- 預覽區的提示：放大鏡看著一張紙（120×96） ---------- */
@@ -69,6 +69,18 @@ const peek = {
     <circle cx="80" cy="62" r="15"/><path d="M91 73 L104 86"/><path d="M73 55 Q76 51.5 81 51"/>`, 2.4),
 };
 
+/* ---------- 左上角 LOGO：交叉的鎚子與扳手（48×48） ---------- */
+const WRENCH = 'M19 3.5 L19 9.5 Q24 12 29 9.5 L29 3.5 Q35 7 34 14 Q32 19 27 19.5 L27 35 Q31 37 31 41 Q30.5 46 24 46 Q17.5 46 17 41 Q17 37 21 35 L21 19.5 Q16 19 14 14 Q13 7 19 3.5 Z';
+const HAMMER = '<path d="M11 7 Q24 6 37 7 L37.5 16 Q24 16.6 10.5 16 Z"/><path d="M21.5 16.3 L21 42 Q24 44.5 27 42 L26.5 16.3"/>';
+const logo = {
+  fill: fill(B, `<g transform="rotate(45 24 24)"><path d="M11 7 Q24 6 37 7 L37.5 16 Q24 16.6 10.5 16 Z"/></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/></g>`),
+  // 扳手疊在鎚子上面：鎚子的線在扳手範圍內挖掉
+  line: line(B, `<defs><mask id="k"><rect width="48" height="48" fill="#fff"/><g transform="rotate(-45 24 24)"><path d="${WRENCH}" fill="#000" stroke="#000" stroke-width="5"/></g></mask></defs>
+    <g mask="url(#k)"><g transform="rotate(45 24 24)">${HAMMER}</g></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/><circle cx="24" cy="41" r="1.6"/></g>`, 2.6),
+};
+// 分頁圖示：固定顏色的同一個 LOGO
+const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#0b6b50"/><g transform="translate(4 4) scale(.833)">${logo.fill.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('fill="#000"', 'fill="#5cc9a4"')}${logo.line.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('stroke="#000" stroke-width="2.6"', 'stroke="#fff" stroke-width="2.6"')}</g></svg>`;
+
 const rules = [
   '/* 由 art/make-art.mjs 產生，請不要直接修改 */',
   /* 動作卡片：左邊放圖示 */
@@ -78,13 +90,22 @@ const rules = [
   '.action::after { --m: var(--l); background: var(--ink); }',
   '.action:has(input:checked)::after { background: var(--accent); }',
   ...Object.entries(icons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),
+  /* 左上角 LOGO */
+  'h1 { display: flex; align-items: center; gap: 10px; }',
+  '.logo { position: relative; flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--accent); }',
+  '.logo i { position: absolute; inset: 4px; mask: var(--m) center / contain no-repeat; }',
+  `.logo .l-fill { --m: ${url(logo.fill)}; background: color-mix(in srgb, var(--on) 30%, var(--accent)); }`,
+  `.logo .l-line { --m: ${url(logo.line)}; background: var(--on); }`,
+  'h1 .en { margin-left: -4px; }',
   /* 空白拖放區的百寶箱 */
   '.hero { display: none; position: relative; width: 260px; height: 169px; margin: 0 auto -6px; }',
   '.drop.empty .hero { display: block; }',
   '.hero i { position: absolute; inset: 0; mask: var(--m) center / contain no-repeat; }',
   `.hero .h-shadow { --m: ${url(hero.shadow)}; background: var(--line); opacity: .6; }`,
   `.hero .h-tint { --m: ${url(hero.tint)}; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); }`,
+  `.hero .h-back { --m: ${url(hero.back)}; background: var(--ink); }`,
   `.hero .h-paper { --m: ${url(hero.paper)}; background: var(--panel); }`,
+  `.hero .h-pline { --m: ${url(hero.pline)}; background: var(--ink); }`,
   `.hero .h-front { --m: ${url(hero.front)}; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); }`,
   `.hero .h-line { --m: ${url(hero.line)}; background: var(--ink); }`,
   `.hero .h-spark { --m: ${url(hero.spark)}; background: var(--accent); }`,
@@ -101,5 +122,6 @@ const rules = [
   '.preview .pv-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; }',
   '.pv-empty::before { order: -2; }',
 ];
+fs.writeFileSync(new URL('../src/favicon.txt', import.meta.url), `data:image/svg+xml,${encodeURIComponent(favicon)}`);
 fs.writeFileSync(new URL('../src/art.css', import.meta.url), rules.join('\n') + '\n');
 console.log('src/art.css', fs.statSync(new URL('../src/art.css', import.meta.url)).size, 'bytes');
