@@ -74,17 +74,26 @@ const peek = {
     <circle cx="80" cy="62" r="15"/><path d="M91 73 L104 86"/><path d="M73 55 Q76 51.5 81 51"/>`, 3),
 };
 
-/* ---------- 左上角 LOGO：交叉的鎚子與扳手（48×48） ---------- */
-const WRENCH = 'M19 3.5 L19 9.5 Q24 12 29 9.5 L29 3.5 Q35 7 34 14 Q32 19 27 19.5 L27 35 Q31 37 31 41 Q30.5 46 24 46 Q17.5 46 17 41 Q17 37 21 35 L21 19.5 Q16 19 14 14 Q13 7 19 3.5 Z';
-const HAMMER = '<path d="M11 7 Q24 6 37 7 L37.5 16 Q24 16.6 10.5 16 Z"/><path d="M21.5 16.3 L21 42 Q24 44.5 27 42 L26.5 16.3"/>';
+/* ---------- 左上角 LOGO：交叉的鎚子與扳手，底下一塊手繪色塊（48×48，畫在 -2…50） ---------- */
+const LB = '-2 -2 52 52';
+const CRISP = '<filter id="r" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".028" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="1.5"/></filter>';
+const HAM = 'M14 6.5 Q14 4 16.5 4 L31.5 4 Q34 4 34 6.5 L34 12.5 Q34 15 31.5 15 L16.5 15 Q14 15 14 12.5 Z M21.5 15 L21.5 41 Q21.5 44 24 44 Q26.5 44 26.5 41 L26.5 15 Z';
+const WRENCH = 'M20.5 3 L20.5 9 L27.5 9 L27.5 3 Q33 5.5 33 11 Q33 16 27.5 18 L27.5 35 Q31.5 37 31.5 41 Q31.5 46 24 46 Q16.5 46 16.5 41 Q16.5 37 20.5 35 L20.5 18 Q15 16 15 11 Q15 5.5 20.5 3 Z';
+const Z = 'translate(24 25) scale(.9) translate(-24 -24)';
+const ham = s => `<g transform="${Z} rotate(-45 24 24)">${s}</g>`, wr = s => `<g transform="${Z} rotate(45 24 24)">${s}</g>`;
+const BLOB = 'M6 9 Q5 4 11 3.5 Q24 2 37 3.5 Q44 4 44.5 10 Q46 24 44.5 38 Q44 44.5 37 45 Q24 46.5 11 45 Q4 44.5 3.5 38 Q2.5 24 6 9 Z';
+// 扳手疊在鎚子上：鎚子的線在扳手範圍內挖掉
+const KNOCK = `<mask id="k"><rect x="-2" y="-2" width="52" height="52" fill="#fff"/>${wr(`<path d="${WRENCH}" fill="#000" stroke="#000" stroke-width="5.5" stroke-linejoin="round"/>`)}</mask>`;
+const logoSvg = (body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${LB}"><defs>${CRISP}${KNOCK}</defs><g filter="url(#r)">${body}</g></svg>`;
+const toolFill = c => `<g transform="translate(1.6 1.6)" fill="${c}">${ham(`<path d="${HAM}"/>`)}${wr(`<path d="${WRENCH}"/>`)}</g>`;
+const toolLine = c => `<g fill="none" stroke="${c}" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><g mask="url(#k)">${ham(`<path d="${HAM}"/>`)}</g>${wr(`<path d="${WRENCH}"/><circle cx="24" cy="41" r="1.8"/>`)}</g>`;
 const logo = {
-  fill: fill(B, `<g transform="rotate(45 24 24)"><path d="M11 7 Q24 6 37 7 L37.5 16 Q24 16.6 10.5 16 Z"/></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/></g>`, [2, 2]),
-  // 扳手疊在鎚子上面：鎚子的線在扳手範圍內挖掉
-  line: line(B, `<defs><mask id="k"><rect width="48" height="48" fill="#fff"/><g transform="rotate(-45 24 24)"><path d="${WRENCH}" fill="#000" stroke="#000" stroke-width="5"/></g></mask></defs>
-    <g mask="url(#k)"><g transform="rotate(45 24 24)">${HAMMER}</g></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/><circle cx="24" cy="41" r="1.6"/></g>`, 3),
+  bg: logoSvg(`<path d="${BLOB}"/>`),
+  fill: logoSvg(toolFill('#000')),
+  line: logoSvg(toolLine('#000')),
 };
-// 分頁圖示：固定顏色的同一個 LOGO
-const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#0b6b50"/><g transform="translate(4 4) scale(.833)">${logo.fill.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('fill="#000"', 'fill="#5cc9a4"')}${logo.line.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('stroke="#000" stroke-width="3"', 'stroke="#fff" stroke-width="3"')}</g></svg>`;
+// 分頁圖示：小尺寸用實心綠底、白線比較清楚
+const favicon = logoSvg(`<path d="${BLOB}" fill="#0b6b50"/>${toolFill('#5cc9a4')}${toolLine('#fff')}`);
 
 const rules = [
   '/* 由 art/make-art.mjs 產生，請不要直接修改 */',
@@ -97,10 +106,11 @@ const rules = [
   ...Object.entries(icons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill, [2.5, 2.5]))}; --l: ${url(line(B, v.line))}; }`),
   /* 左上角 LOGO */
   'h1 { display: flex; align-items: center; gap: 10px; }',
-  '.logo { position: relative; flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--accent); }',
-  '.logo i { position: absolute; inset: 4px; mask: var(--m) center / contain no-repeat; }',
-  `.logo .l-fill { --m: ${url(logo.fill)}; background: color-mix(in srgb, var(--on) 30%, var(--accent)); }`,
-  `.logo .l-line { --m: ${url(logo.line)}; background: var(--on); }`,
+  '.logo { position: relative; flex: none; width: 42px; height: 42px; }',
+  '.logo i { position: absolute; inset: 0; mask: var(--m) center / contain no-repeat; }',
+  `.logo .l-bg { --m: ${url(logo.bg)}; background: color-mix(in srgb, var(--accent) 14%, var(--bg)); }`,
+  `.logo .l-fill { --m: ${url(logo.fill)}; background: color-mix(in srgb, var(--accent) 25%, #6fd3b0); }`,
+  `.logo .l-line { --m: ${url(logo.line)}; background: var(--ink); }`,
   'h1 .en { margin-left: -4px; }',
   /* 空白拖放區的百寶箱 */
   '.hero { display: none; position: relative; width: 260px; height: 169px; margin: 0 auto -6px; }',
