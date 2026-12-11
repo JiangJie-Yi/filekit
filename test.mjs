@@ -416,6 +416,8 @@ await test('Word 工具列：選字變粗體與改色、置中、標題 1、項�
   assert.equal(await run('甲').evaluate(n => getComputedStyle(n).fontWeight), '400', '只改選到的字');
   await page.locator('#preview .tb-color').evaluate(i => { i.value = '#ff0000'; i.dispatchEvent(new Event('change')); });
   assert.equal(await run('乙丙').evaluate(n => getComputedStyle(n).color), 'rgb(255, 0, 0)');
+  await page.locator('#preview .tb-font').selectOption('標楷體');
+  assert.match(await run('乙丙').evaluate(n => getComputedStyle(n).fontFamily), /^"?標楷體/, '文字區塊要真的換字型');
   // 第二段置中（Ctrl+E）
   await run('第二段').click(); await page.keyboard.press('Control+e');
   assert.equal(await run('第二段').evaluate(n => getComputedStyle(n.closest('p')).textAlign), 'center');
@@ -444,7 +446,7 @@ await test('Word 工具列：選字變粗體與改色、置中、標題 1、項�
   const text = p => [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join('');
   assert.deepEqual(paras.map(text), ['甲乙丙丁戊', '第二段', '第三段', '不要動']);
   const bold = paras[0].match(/<w:r>(?:(?!<\/w:r>).)*乙丙<\/w:t><\/w:r>/s)?.[0];
-  assert.ok(bold, '乙丙 要拆成自己的 run'); assert.match(bold, /<w:b\/>/); assert.match(bold, /<w:color w:val="FF0000"\/>/);
+  assert.ok(bold, '乙丙 要拆成自己的 run'); assert.match(bold, /<w:b\/>/); assert.match(bold, /<w:color w:val="FF0000"\/>/); assert.match(bold, /<w:rFonts w:ascii="標楷體"/);
   assert.doesNotMatch(paras[0].replace(bold, ''), /<w:b\/>|<w:color/, '其他字不變');
   assert.match(paras[1], /<w:jc w:val="center"\/>/);
   const style = paras[2].match(/<w:pStyle w:val="([^"]+)"\/>/)?.[1];

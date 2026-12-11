@@ -214,3 +214,5 @@ h2.cap { font-size: 14px; font-weight: 400; margin: 20px 0 8px; }
   .print-word #print-root section { margin: 0 !important; box-shadow: none !important; break-after: page; }
   .print-word #print-root .docx-wrapper { background: none !important; padding: 0 !important; }
 }
+/* docx-preview 的「.eddocx span」預設字型會蓋到文字區塊：一律沿用外層 run 的字型 */
+.ed-word .ed-run { font-family: inherit; font-size: inherit; color: inherit; }
