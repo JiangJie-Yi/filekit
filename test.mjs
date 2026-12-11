@@ -336,6 +336,13 @@ await test('Word 表格橫書不被當成直書，頁面等比縮放、縮放後
     assert.ok(v.w <= v.room && v.w > v.room * 0.8 && !v.over, `頁面應縮到預覽寬：${JSON.stringify(v)}`);
     assert.ok(v.ratio < 1, '頁面應整體縮小，不是被擠窄');
   }
+  // 轉成 PDF 也是橫書：「項目2」要在同一行，不能拆成一字一行
+  await page.setViewportSize({ width: 1000, height: 800 }); await act('pdf');
+  const lr = await convert(); await clear(); await add([f('lr.pdf', lr.data)]); await page.locator('#list').getByText(/\d+ 頁/).first().waitFor(); await fmt('txt');
+  const t = (await convert()).data.toString();
+  assert.match(t, /項目2 說明文字 200/, 'Word 轉 PDF 的表格不應變成直書');
+  await clear(); await add([f('表格.docx', await z.generateAsync({ type: 'nodebuffer' }))]); await cell.waitFor();
+  await page.setViewportSize({ width: 375, height: 900 });
   await cell.scrollIntoViewIfNeeded(); await cell.click(); await page.keyboard.press('End'); await page.keyboard.type('乙');
   assert.equal(await cell.textContent(), '項目2乙');
   await page.setViewportSize({ width: 1000, height: 800 });

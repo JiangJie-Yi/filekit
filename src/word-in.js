@@ -2,6 +2,7 @@
 import JSZip from 'jszip';
 import { renderAsync } from 'docx-preview';
 import { addTextLayer } from './textlayer.js';
+import { fixTextDirection } from './docx-fix.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PAGE = '', PAGES = '';
@@ -50,9 +51,10 @@ async function prepare(file) {
     fn(doc);
     zip.file(path, new XMLSerializer().serializeToString(doc));
   };
-  for (const path of Object.keys(zip.files).filter(p => /^word\/(header|footer)\d*\.xml$/.test(p))) await edit(path, markPageFields);
+  for (const path of Object.keys(zip.files).filter(p => /^word\/(header|footer)\d*\.xml$/.test(p))) await edit(path, doc => { markPageFields(doc); fixTextDirection(doc); });
   let title = false;
   await edit('word/document.xml', doc => {
+    fixTextDirection(doc); // 表格的一般橫書不要被當成直書
     for (const n of all(doc, 'lastRenderedPageBreak')) n.remove();
     const sections = all(doc, 'sectPr').filter(s => s.parentNode.localName !== 'sectPrChange');
     sections.forEach((s, i) => {
