@@ -1,4 +1,4 @@
-// 產生插圖：溫暖大地色（陶土、奶油、炭灰）的扁平手繪風，元素少、留白多。全部是本專案原創圖案。
+// 產生插圖：介面綠色為主、奶油與炭灰為輔的扁平手繪風，元素少、留白多。全部是本專案原創圖案。
 //   src/art.css        配色變數、動作圖示與預覽提示（CSS mask，跟著主題換色）
 //   src/art-hero.svg   空白拖放區的百寶箱（內嵌 SVG，顏色用 CSS 變數）
 //   src/art-logo.svg   左上角 LOGO（內嵌 SVG）
@@ -14,28 +14,28 @@ const INK = 'stroke-linecap="round" stroke-linejoin="round"';
 
 /* ---------- 配色（淺色／深色） ---------- */
 const palette = `
-:root { --clay: #c4673f; --clay-2: #ebbd9f; --cream: #f3e9d7; --paper: #fffaf2; --char: #2b2622; --art-bg: #f6eee2; }
-:root[data-theme=dark] { --clay: #cf7a55; --clay-2: #8a5a44; --cream: #d8cbb6; --paper: #e9dfcf; --char: #241f1c; --art-bg: #2a2521; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --clay: #cf7a55; --clay-2: #8a5a44; --cream: #d8cbb6; --paper: #e9dfcf; --char: #241f1c; --art-bg: #2a2521; } }`;
+:root { --art-main: #2f8f6b; --art-soft: #a9d8c4; --cream: #f3eee2; --paper: #fffdf7; --char: #1f2925; --art-bg: #e3f0ea; }
+:root[data-theme=dark] { --art-main: #4cae8b; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --art-main: #4cae8b; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; } }`;
 
 /* ---------- 百寶箱（畫在 30…220 × 14…160） ---------- */
 const hero = `<svg class="hero" viewBox="30 14 190 146" aria-hidden="true" focusable="false"><defs>${wobble('aw', 1.6)}</defs>
 <path fill="var(--art-bg)" d="M38 92 C30 52 70 20 122 22 C176 24 214 52 206 98 C200 136 160 150 116 148 C70 146 44 128 38 92 Z"/>
 <ellipse cx="120" cy="152" rx="70" ry="6" fill="var(--char)" opacity=".12"/>
 <g filter="url(#aw)" stroke="var(--char)" stroke-width="3.2" ${INK}>
-  <path fill="var(--clay-2)" d="M66 84 L58 52 Q120 42 182 52 L174 84 Z"/>
+  <path fill="var(--art-soft)" d="M66 84 L58 52 Q120 42 182 52 L174 84 Z"/>
   <path fill="var(--paper)" d="M78 72 L86 26 L128 32 L122 80 Z" transform="rotate(-4 104 54)"/>
   <path fill="none" d="M92 42 L118 46 M90 52 L114 55.5 M89 62 L106 64.5" transform="rotate(-4 104 54)"/>
   <path fill="var(--paper)" d="M118 80 L124 34 L164 38 L162 84 Z" transform="rotate(5 140 60)"/>
-  <circle cx="150" cy="50" r="5" fill="var(--clay)" stroke="none" transform="rotate(5 140 60)"/>
-  <path fill="var(--clay-2)" stroke="none" d="M128 74 L140 58 L148 67 L153 62 L160 74 Z" transform="rotate(5 140 60)"/>
-  <path fill="var(--clay)" d="M60 84 Q120 76 180 84 L172 142 Q120 148 68 142 Z"/>
+  <circle cx="150" cy="50" r="5" fill="var(--art-main)" stroke="none" transform="rotate(5 140 60)"/>
+  <path fill="var(--art-soft)" stroke="none" d="M128 74 L140 58 L148 67 L153 62 L160 74 Z" transform="rotate(5 140 60)"/>
+  <path fill="var(--art-main)" d="M60 84 Q120 76 180 84 L172 142 Q120 148 68 142 Z"/>
   <path fill="var(--cream)" d="M110 86 L130 86 L129 102 Q120 105 111 102 Z"/>
 </g>
-<circle cx="200" cy="44" r="4" fill="var(--clay)"/><circle cx="40" cy="60" r="3" fill="var(--clay-2)"/><circle cx="212" cy="118" r="2.5" fill="var(--clay-2)"/>
+<circle cx="200" cy="44" r="4" fill="var(--art-main)"/><circle cx="40" cy="60" r="3" fill="var(--art-soft)"/><circle cx="212" cy="118" r="2.5" fill="var(--art-soft)"/>
 </svg>`;
 
-/* ---------- LOGO：陶土色手繪方塊上，交叉的鎚子與扳手（奶油色剪影） ---------- */
+/* ---------- LOGO：綠色手繪方塊上，交叉的鎚子與扳手（奶油色剪影） ---------- */
 const HAM = 'M14 6.5 Q14 4 16.5 4 L31.5 4 Q34 4 34 6.5 L34 12.5 Q34 15 31.5 15 L16.5 15 Q14 15 14 12.5 Z M21.5 15 L21.5 41 Q21.5 44 24 44 Q26.5 44 26.5 41 L26.5 15 Z';
 const WRENCH = 'M20.5 3 L20.5 9 L27.5 9 L27.5 3 Q33 5.5 33 11 Q33 16 27.5 18 L27.5 35 Q31.5 37 31.5 41 Q31.5 46 24 46 Q16.5 46 16.5 41 Q16.5 37 20.5 35 L20.5 18 Q15 16 15 11 Q15 5.5 20.5 3 Z';
 const BLOB = 'M5 10 Q4.5 4.5 11 4 Q24 2.6 37 4 Q43.5 4.6 44 11 Q45.4 24 44 37 Q43.5 43.6 37 44 Q24 45.4 11 44 Q4.6 43.5 4 37 Q2.8 24 5 10 Z';
@@ -43,8 +43,8 @@ const Z = 'translate(24 24.5) scale(.66) translate(-24 -24)';
 const tools = (bg, fg) => `<g transform="${Z} rotate(-45 24 24)"><path fill="${fg}" d="${HAM}"/></g>
 <g transform="${Z} rotate(45 24 24)"><path fill="${fg}" stroke="${bg}" stroke-width="4.5" stroke-linejoin="round" paint-order="stroke" d="${WRENCH}"/><circle cx="24" cy="41" r="2" fill="${bg}"/></g>`;
 const logoBody = (bg, fg, id) => `<defs>${wobble(id, 1.2)}</defs><g filter="url(#${id})"><path fill="${bg}" d="${BLOB}"/>${tools(bg, fg)}</g>`;
-const logo = `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${logoBody('var(--clay)', 'var(--cream)', 'lw')}</svg>`;
-const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">${logoBody('#c4673f', '#f3e9d7', 'f')}</svg>`;
+const logo = `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${logoBody('var(--art-main)', 'var(--cream)', 'lw')}</svg>`;
+const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">${logoBody('#0b6b50', '#f3eee2', 'f')}</svg>`;
 
 /* ---------- 動作圖示與預覽提示（CSS mask：一層色塊、一層線） ---------- */
 const maskSvg = (box, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}">${wobble('r', 1.4)}<g filter="url(#r)">${body}</g></svg>`;
@@ -87,9 +87,9 @@ const rules = [
   /* 動作卡片：左邊放圖示 */
   '.action { padding-left: 82px; min-height: 80px; }',
   '.action::before, .action::after { content: ""; position: absolute; left: 14px; top: 50%; width: 56px; height: 56px; translate: 0 -50%; pointer-events: none; mask: var(--m) center / contain no-repeat; }',
-  '.action::before { --m: var(--f); background: var(--clay-2); translate: 2px calc(-50% + 2px); }',
+  '.action::before { --m: var(--f); background: var(--art-soft); translate: 2px calc(-50% + 2px); }',
   '.action::after { --m: var(--l); background: var(--ink); }',
-  '.action:has(input:checked)::before { background: var(--clay); }',
+  '.action:has(input:checked)::before { background: var(--art-main); }',
   ...Object.entries(icons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),
   /* 左上角 LOGO */
   'h1 { display: flex; align-items: center; gap: 10px; }',
@@ -104,7 +104,7 @@ const rules = [
   '}',
   /* 預覽區的提示文字上方放小插圖 */
   '.pv-empty::before, .pv-empty::after { content: ""; display: block; width: 150px; height: 120px; margin: 0 auto 14px; mask: var(--m) center / contain no-repeat; }',
-  `.pv-empty::before { --m: ${url(peek.fill)}; background: color-mix(in srgb, var(--clay-2) 55%, transparent); order: -2; }`,
+  `.pv-empty::before { --m: ${url(peek.fill)}; background: color-mix(in srgb, var(--art-soft) 55%, transparent); order: -2; }`,
   `.pv-empty::after { --m: ${url(peek.line)}; background: var(--soft); order: -1; margin-top: -134px; }`,
   '.preview .pv-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; }',
 ];
