@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PDF 轉換工具</title>
+<link rel="icon" href="data:,">
+<style>/*STYLE*/</style>
+</head>
+<body>
+<main>
+  <h1>PDF 轉換工具</h1>
+
+  <section class="direction" aria-label="轉換方向">
+    <div class="side"><span class="cap">來源</span><div id="from"></div></div>
+    <button id="swap" type="button" aria-label="對調轉換方向" title="對調轉換方向">
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4"/></svg>
+    </button>
+    <div class="side"><span class="cap">轉成</span><div id="to"></div></div>
+  </section>
+
+  <p id="tip" class="tip" hidden>把多個 PDF 合併成一個、拆成單頁，或只取需要的頁面。用 ↑↓ 調整順序，每個檔案可以各自填頁碼。</p>
+
+  <section id="drop">
+    <ul id="list"></ul>
+    <div id="pick">
+      <button id="add" type="button">選擇檔案</button>
+      <span id="hint"></span>
+      <button id="clear" type="button" class="plain">全部清除</button>
+    </div>
+    <input id="file" type="file" multiple hidden>
+  </section>
+
+  <section id="options" aria-label="轉換設定">
+    <label data-for="image">解析度
+      <select id="dpi"><option value="96">96 DPI（螢幕）</option><option value="150" selected>150 DPI（一般）</option><option value="200">200 DPI（清晰）</option><option value="300">300 DPI（列印）</option></select></label>
+    <label data-for="lossy">畫質
+      <select id="quality"><option value="0.7">較小檔案</option><option value="0.88" selected>標準</option><option value="0.96">高畫質</option></select></label>
+    <label data-for="pdf">頁碼
+      <input id="pages" type="text" placeholder="全部，或 1-3, 5" autocomplete="off"></label>
+    <label data-for="organize">輸出
+      <select id="split"><option value="merge">合併成一個 PDF</option><option value="each">每個檔案各一個</option><option value="page">每頁拆成一個檔案</option></select></label>
+    <label data-for="organize">旋轉
+      <select id="rotate"><option value="0">不旋轉</option><option value="90">向右轉 90°</option><option value="180">轉 180°</option><option value="270">向左轉 90°</option></select></label>
+    <label data-for="make">圖片頁面大小
+      <select id="size"><option value="a4">A4（自動直橫）</option><option value="fit">跟圖片一樣大</option></select></label>
+    <label data-for="make">邊界
+      <select id="margin"><option value="0">無</option><option value="10" selected>10 mm</option><option value="20">20 mm</option></select></label>
+    <label data-for="make">輸出
+      <select id="merge"><option value="1">合併成一個 PDF</option><option value="">每個檔案各一個</option></select></label>
+  </section>
+
+  <div id="run">
+    <button id="go" type="button" disabled>開始轉換</button>
+    <p id="status" role="status"></p>
+  </div>
+  <progress id="bar" max="1" value="0" hidden aria-label="轉換進度"></progress>
+  <p class="note">檔案只在這台電腦上處理，不會上傳。</p>
+</main>
+<script type="application/json" id="assets">/*ASSETS*/</script>
+<script>/*CODE*/</script>
+</body>
+</html>
