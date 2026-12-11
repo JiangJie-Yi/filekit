@@ -82,10 +82,10 @@ await shot('empty');
 
 await test('丟一張圖，可以選轉 PDF 或壓縮，不用再丟一次', async () => {
   await add([f('證書.jpg', jpg)]);
-  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.textContent)), ['轉成 PDF', '壓縮']);
+  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.firstChild.textContent)), ['轉成 PDF', '壓縮']);
   assert.equal(await page.$eval('#actions input:checked', i => i.value), 'pdf');
   assert.equal((await convert()).name, '證書.pdf');
-  await act('zip'); assert.equal(await page.textContent('#go'), '開始壓縮');
+  await act('zip'); assert.equal(await page.$eval('#go', b => b.firstChild.textContent), '開始壓縮');
   assert.equal((await convert()).name, '證書.zip');
   assert.equal(await page.locator('#list li').count(), 1);
 });
@@ -228,7 +228,7 @@ await test('PDF → Word：段落、表格、圖片、兩欄；掃描檔；轉�
 await test('壞 Word、壞的舊版 .doc', async () => {
   await add([f('壞.docx', Buffer.from('x'))]); await page.click('#go'); await status('不是 .docx');
   await clear(); await add([f('old.doc', Buffer.from('x'))]); await page.locator('#list .bad').getByText('不是 Word 檔').waitFor();
-  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.textContent)), ['壓縮']);
+  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.firstChild.textContent)), ['壓縮']);
 });
 await test('舊版 .doc 表格：照原本欄寬、跨欄、直向合併；空白格與格內換段不讓表格錯位', async () => {
   await add([f('表格.doc', sampleDocTable())]);
@@ -590,6 +590,22 @@ await test('手機寬度不橫向溢出、深色模式', async () => {
   await page.setViewportSize({ width: 375, height: 800 }); await shot('mobile');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   await page.emulateMedia({ colorScheme: 'dark' }); await page.setViewportSize({ width: 1400, height: 900 }); await shot('dark');
+});
+await test('中英並列：介面補英文，文件內容不受影響', async () => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await clear();
+  assert.equal(await page.textContent('#add .i18n'), 'Choose files');
+  // 文件裡剛好寫著介面上的字，也不能被補上英文
+  const doc = new D.Document({ sections: [{ children: [new D.Paragraph({ children: [new D.TextRun('開始轉換')] }), new D.Paragraph({ children: [new D.TextRun('全部清除')] })] }] });
+  await add([f('雙語.docx', await D.Packer.toBuffer(doc)), f('雙語.txt', Buffer.from('選擇檔案'))]);
+  await page.locator('#preview .ed-run', { hasText: '開始轉換' }).first().waitFor();
+  assert.equal(await page.locator('#preview .ed-scroll .i18n').count(), 0, '文件內容不加英文');
+  assert.match(await page.getAttribute('#preview .tb-btn[aria-label=粗體]', 'title'), /粗體（Ctrl\+B）\nBold \(Ctrl\+B\)/);
+  assert.equal(await page.textContent('#go .i18n'), 'Convert');
+  assert.equal(await page.textContent('#todo h2 .i18n'), 'What to do');
+  await page.locator('#list .name', { hasText: '雙語.txt' }).click(); await page.locator('#preview pre').getByText('選擇檔案').waitFor();
+  assert.equal(await page.locator('#preview pre .i18n').count(), 0, '文字檔預覽不加英文');
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 assert.deepEqual(requests, [], '不應有任何網路連線');
 console.log('網路連線 0；主控台訊息：', errors.map(e => e.split('\n')[0]));

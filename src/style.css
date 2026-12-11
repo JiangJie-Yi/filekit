@@ -224,3 +224,11 @@ main:has(#preview .ed-word) { max-width: none; }
 @media (min-width: 901px) {
   .layout:has(#preview .ed-word) { grid-template-columns: clamp(260px, 24vw, 340px) minmax(0, 1fr); gap: 20px; }
 }
+/* 中英並列：英文小一點、淡一點；按鈕、說明、訊息放到下一行 */
+.i18n { margin-left: .4em; font-size: .82em; font-weight: 400; opacity: .75; }
+.add .i18n, .go .i18n, .hint .i18n, .a-desc .i18n, .tip .i18n, .status .i18n, .pv-empty .i18n, .ed-head .meta .i18n, .list .meta .i18n { display: block; margin-left: 0; }
+.add .i18n, .go .i18n { font-size: .76em; line-height: 1.25; }
+.a-desc .i18n, .tip .i18n, .status .i18n { margin-top: 2px; }
+.options label > .i18n, .options .cap > .i18n, .results header .i18n { display: block; margin-left: 0; }
+.results header { flex-wrap: wrap; }
+.results header > span { min-width: 8em; }
