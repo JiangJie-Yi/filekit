@@ -83,6 +83,26 @@
   sync();
 })();
 </script>
+<script>
+// 加入第一個檔案時，拖放區從畫面中間平滑往上移（左右的移動由 CSS 的 work-in 負責）
+(() => {
+  const drop = document.getElementById('drop'), work = drop.closest('.work') || drop;
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  let top = null, was = drop.classList.contains('empty');
+  const measure = () => { if (drop.classList.contains('empty')) top = drop.getBoundingClientRect().top; };
+  const keep = () => { measure(); requestAnimationFrame(measure); }; // 等字型、圖片排好後再量一次
+  addEventListener('load', keep); keep(); addEventListener('resize', keep); addEventListener('scroll', keep, { passive: true });
+  new MutationObserver(() => {
+    const now = drop.classList.contains('empty');
+    if (now === was) return;
+    was = now;
+    if (now) return keep();
+    const dy = top == null ? 0 : top - drop.getBoundingClientRect().top;
+    if (calm.matches || Math.abs(dy) < 2) return;
+    work.animate({ transform: [`translateY(${dy}px)`, 'none'] }, { duration: 380, easing: 'cubic-bezier(.3, .7, .2, 1)' });
+  }).observe(drop, { attributes: true, attributeFilter: ['class'] });
+})();
+</script>
 <script>/*CODE*/</script>
 </body>
 </html>
