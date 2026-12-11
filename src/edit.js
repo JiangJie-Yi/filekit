@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { renderAsync } from 'docx-preview';
 import * as XLSX from 'xlsx/xlsx.mjs';
 import { fixTextDirection } from './docx-fix.js';
+import { wordToolbar } from './word-tools.js';
 
 let $edit = null;
 const $ = () => $edit;
@@ -49,7 +50,14 @@ async function openWord(file) {
     }
     docs.push({ path, doc, ts: [...doc.getElementsByTagNameNS(W, 't')], created });
   }
-  return { file, kind: 'word', zip, docs, edits: new Map() };
+  // 工具列會改到的附屬部件：先讀進來，改了才寫回
+  const partsMap = new Map(), partsOrig = new Map();
+  for (const path of ['word/styles.xml', 'word/numbering.xml', 'word/_rels/document.xml.rels', '[Content_Types].xml']) {
+    if (!zip.file(path)) continue;
+    const text = await zip.file(path).async('string');
+    partsOrig.set(path, text); partsMap.set(path, new DOMParser().parseFromString(text, 'application/xml'));
+  }
+  return { file, kind: 'word', zip, docs, edits: new Map(), parts: partsMap, partsOrig, dirtyParts: new Set(), lists: {}, history: { undo: [], redo: [] } };
 }
 
 /** 依目前的內容（含已做的修改）產生加了編號的 docx 給 docx-preview 排版。 */
@@ -63,12 +71,13 @@ async function markedBlob(it) {
     a.forEach((t, j) => { b[j].textContent = tag(k, idx.get(t)) + t.textContent; });
     put(z, d.path, copy);
   }
+  for (const path of it.dirtyParts) put(z, path, it.parts.get(path));
   return z.generateAsync({ type: 'blob' });
 }
 
-async function showWord(it) {
-  const body = el('div', { className: 'ed-body ed-word' }), style = el('div');
-  $edit.replaceChildren(header(it), el('div', { className: 'pv-body' }, style, body));
+async function showWord(it, keep) {
+  const body = el('div', { className: 'ed-body ed-word' }), style = el('div'), pv = el('div', { className: 'pv-body' }, style, body);
+  if (!keep) $edit.replaceChildren(header(it), pv);
   await renderAsync(await markedBlob(it), body, style, { className: 'eddocx', inWrapper: true, ignoreLastRenderedPageBreak: true, experimental: true });
   // 把編號換成文字區塊（span），整頁成為一個可以連續編輯的區域
   const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), nodes = [];
@@ -86,10 +95,43 @@ async function showWord(it) {
   }
   body.contentEditable = 'plaintext-only';
   body.spellcheck = false;
-  wordEditing(it, body);
+  const tools = wordEditing(it, body);
+  if (keep) { const old = $edit.querySelector('.pv-body'); $edit.replaceChildren(header(it), tools.bar, pv); pv.scrollTop = keep.scroll; old?.remove(); }
+  else pv.before(tools.bar);
   // 每一頁各自縮到預覽寬（直式、橫式頁寬度不同）
   const fit = () => { const room = body.parentElement.clientWidth - 24; for (const s of body.querySelectorAll('section')) { s.style.zoom = ''; s.style.zoom = Math.min(1, room / s.offsetWidth); } };
-  fit(); new ResizeObserver(fit).observe(body.parentElement);
+  fit(); new ResizeObserver(fit).observe(pv);
+  if (keep) { pv.scrollTop = keep.scroll; tools.restore(keep.caret); }
+  tools.update();
+}
+
+/* ----- 復原／重做：每個動作前存一份 XML 快照 ----- */
+
+function snapshot(it, caret) {
+  return {
+    caret,
+    docs: it.docs.map(d => {
+      const idx = new Map(d.ts.map((t, i) => [t, i])), order = [...d.doc.getElementsByTagNameNS(W, 't')];
+      return { doc: d.doc.cloneNode(true), keys: order.map(t => idx.get(t)), created: order.map(t => d.created.has(t)), len: d.ts.length };
+    }),
+    parts: new Map([...it.dirtyParts].map(p => [p, it.parts.get(p).cloneNode(true)])),
+    lists: { ...it.lists },
+  };
+}
+function restore(it, snap) {
+  snap.docs.forEach((x, k) => {
+    const d = it.docs[k], doc = x.doc.cloneNode(true), ts = new Array(x.len), created = new Set();
+    [...doc.getElementsByTagNameNS(W, 't')].forEach((t, j) => { ts[x.keys[j]] = t; if (x.created[j]) created.add(t); });
+    Object.assign(d, { doc, ts, created });
+  });
+  for (const path of [...it.parts.keys()]) {
+    if (snap.parts.has(path)) continue;
+    if (it.partsOrig.has(path)) it.parts.set(path, new DOMParser().parseFromString(it.partsOrig.get(path), 'application/xml'));
+    else it.parts.delete(path); // 這一步之後才建立的部件
+  }
+  for (const [path, doc] of snap.parts) it.parts.set(path, doc.cloneNode(true));
+  it.dirtyParts = new Set(snap.parts.keys());
+  it.lists = { ...snap.lists };
 }
 
 /* ----- 整頁連續編輯：打字、刪除、換段、接段都自己處理，同步改到 XML ----- */
@@ -255,10 +297,47 @@ function wordEditing(it, host) {
     deleteSoftLineBackward: ['backward', 'lineboundary'], deleteSoftLineForward: ['forward', 'lineboundary'],
     deleteHardLineBackward: ['backward', 'paragraphboundary'], deleteHardLineForward: ['forward', 'paragraphboundary'] };
 
+  const h = it.history;
+  /** 動作前存快照；連續打字合併成一步。 */
+  const checkpoint = kind => {
+    const now = Date.now();
+    if (kind === 'type' && h.lastKind === 'type' && now - h.lastTime < 1500) { h.lastTime = now; return; }
+    h.undo.push(snapshot(it, mark()));
+    if (h.undo.length > 100) h.undo.shift();
+    h.redo.length = 0; h.lastKind = kind; h.lastTime = now;
+    tools?.update();
+  };
+  /** 目前選取範圍，用編號記下來（重新排版後還找得回來）。 */
+  const mark = () => {
+    if (!sel.rangeCount || !host.contains(sel.anchorNode)) return null;
+    const r = sel.getRangeAt(0), a = where(r.startContainer, r.startOffset), b = where(r.endContainer, r.endOffset);
+    return a && b ? { a: { key: a.span.dataset.key, off: a.off }, b: { key: b.span.dataset.key, off: b.off } } : null;
+  };
+  const refresh = async caret => {
+    if (it.rendering) return;
+    it.rendering = true;
+    try { await showWord(it, { scroll: host.closest('.pv-body')?.scrollTop ?? 0, caret: caret === undefined ? mark() : caret }); }
+    finally { it.rendering = false; }
+  };
+  const travel = (from, to) => {
+    if (!from.length || it.rendering) return;
+    to.push(snapshot(it, mark()));
+    const snap = from.pop();
+    restore(it, snap);
+    h.lastKind = null;
+    touched('h' + ++count);
+    refresh(snap.caret);
+  };
+  const undo = () => travel(h.undo, h.redo), redo = () => travel(h.redo, h.undo);
+
   host.addEventListener('beforeinput', e => {
     const type = e.inputType;
     if (type === 'insertCompositionText') return; // 輸入法選字交給瀏覽器
     e.preventDefault();
+    if (it.rendering) return;
+    if (type === 'historyUndo') return undo();
+    if (type === 'historyRedo') return redo();
+    if (/^(insert|delete)/.test(type) && type !== 'deleteByDrag' && type !== 'insertFromDrop') checkpoint(type === 'insertText' ? 'type' : 'edit');
     if (type === 'insertText' || type === 'insertReplacementText') insert(e.data ?? e.dataTransfer?.getData('text/plain') ?? '');
     else if (type === 'insertFromPaste') insertLines(e.dataTransfer?.getData('text/plain') ?? '');
     else if (type === 'insertParagraph' || type === 'insertLineBreak') { removeSelection(); split(); }
@@ -279,7 +358,7 @@ function wordEditing(it, host) {
     }
     // 其餘（復原、格式、拖放）不處理，避免弄壞文件結構
   });
-  host.addEventListener('compositionstart', () => { if (!sel.isCollapsed) removeSelection(); });
+  host.addEventListener('compositionstart', () => { checkpoint('type'); if (!sel.isCollapsed) removeSelection(); });
   host.addEventListener('input', e => {
     // 輸入法打進來的字：寫回 XML，順便把空區塊的零寬字元拿掉
     const at = caret();
@@ -307,6 +386,42 @@ function wordEditing(it, host) {
     if (node && (sel.anchorNode !== node || sel.anchorOffset !== off)) sel.collapse(node, off);
   };
   document.addEventListener('selectionchange', snap);
+
+  const tools = wordToolbar({
+    it, host, runs, tOf, partOf, textOf, paraOf, where, shared, setT, checkpoint, undo, redo,
+    touched: key => touched(key), refresh: () => refresh(),
+    save: () => document.getElementById('esave')?.click(),
+    print: () => printWord(host),
+  });
+  host.addEventListener('keydown', tools.keys);
+  tools.bar.addEventListener('keydown', tools.keys);
+  return {
+    bar: tools.bar, update: tools.update,
+    restore: caret => {
+      const find = x => x && host.querySelector(`.ed-run[data-key="${x.key}"]`);
+      const a = find(caret?.a), b = find(caret?.b) ?? a;
+      host.focus({ preventScroll: true });
+      if (!a) return;
+      const at = (span, o) => { const n = span.firstChild; return [n, textOf(span) ? Math.min(o, n.data.length) : n.data.length]; };
+      sel.setBaseAndExtent(...at(a, caret.a.off), ...at(b, (caret.b ?? caret.a).off));
+      tools.remember();
+    },
+  };
+}
+
+/** 列印：只印文件頁面，原尺寸、一頁一張。 */
+function printWord(host) {
+  const root = el('div', { id: 'print-root' }), place = document.createComment('print');
+  host.before(place); root.append(host); document.body.append(root);
+  const zooms = [...host.querySelectorAll('section')].map(s => [s, s.style.zoom]);
+  for (const [s] of zooms) s.style.zoom = '';
+  document.documentElement.classList.add('print-word');
+  addEventListener('afterprint', () => {
+    place.replaceWith(host); root.remove();
+    for (const [s, z] of zooms) s.style.zoom = z;
+    document.documentElement.classList.remove('print-word');
+  }, { once: true });
+  print();
 }
 
 async function saveWord(it) {
@@ -322,6 +437,7 @@ async function saveWord(it) {
     });
     put(it.zip, d.path, copy);
   }
+  for (const path of it.dirtyParts) put(it.zip, path, it.parts.get(path));
   return it.zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 

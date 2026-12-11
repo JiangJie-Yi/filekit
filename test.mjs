@@ -394,6 +394,69 @@ await test('編輯 Word：一行一行往下打、Enter 換段、Backspace 接�
   assert.doesNotMatch(paras[0], /<w:ind w:left="720"/, '接段後用前一段的段落格式');
   assert.equal(paras.filter(p => /<w:t[ >]<\/w:t>|<w:t\/>/.test(p)).length, 0, '不應留下空的文字區塊');
 });
+await test('Word 工具列：選字變粗體與改色、置中、標題 1、項目符號、復原，存檔寫進 XML', async () => {
+  const doc = new D.Document({ sections: [{ children: [
+    new D.Paragraph({ children: [new D.TextRun('甲乙丙丁戊')] }),
+    new D.Paragraph({ children: [new D.TextRun('第二段')] }),
+    new D.Paragraph({ children: [new D.TextRun('第三段')] }),
+    new D.Paragraph({ children: [new D.TextRun('不要動')] }),
+  ] }] });
+  const buf = await D.Packer.toBuffer(doc);
+  await add([f('工具列.docx', buf)]);
+  const run = t => page.locator('#preview .ed-run', { hasText: new RegExp(`^${t}$`) });
+  const tb = name => page.locator(`#preview .tb [aria-label="${name}"]`);
+  await run('甲乙丙丁戊').waitFor(); await tb('粗體').waitFor();
+  assert.equal(await tb('復原').isDisabled(), true);
+  // 選「乙丙」→ 粗體（Ctrl+B）→ 改紅色
+  await page.evaluate(() => { const n = [...document.querySelectorAll('#preview .ed-run')].find(x => x.textContent === '甲乙丙丁戊'); n.closest('.ed-body').focus(); getSelection().setBaseAndExtent(n.firstChild, 1, n.firstChild, 3); });
+  await page.keyboard.press('Control+b');
+  await run('乙丙').waitFor();
+  assert.equal(await tb('粗體').getAttribute('aria-pressed'), 'true');
+  assert.equal(await run('乙丙').evaluate(n => getComputedStyle(n).fontWeight), '700');
+  assert.equal(await run('甲').evaluate(n => getComputedStyle(n).fontWeight), '400', '只改選到的字');
+  await page.locator('#preview .tb-color').evaluate(i => { i.value = '#ff0000'; i.dispatchEvent(new Event('change')); });
+  assert.equal(await run('乙丙').evaluate(n => getComputedStyle(n).color), 'rgb(255, 0, 0)');
+  // 第二段置中（Ctrl+E）
+  await run('第二段').click(); await page.keyboard.press('Control+e');
+  assert.equal(await run('第二段').evaluate(n => getComputedStyle(n.closest('p')).textAlign), 'center');
+  assert.equal(await tb('置中').getAttribute('aria-pressed'), 'true');
+  // 第三段套「標題 1」，再加項目符號
+  await run('第三段').click();
+  await page.locator('#preview .tb-style').selectOption('h1');
+  await page.waitForFunction(() => { const n = [...document.querySelectorAll('#preview .ed-run')].find(x => x.textContent === '第三段'); return n && parseFloat(getComputedStyle(n).fontSize) > 18; });
+  assert.equal(await page.locator('#preview .tb-style').inputValue(), 'h1');
+  await tb('項目符號').click();
+  await page.waitForFunction(() => document.querySelector('#preview .tb [aria-label="項目符號"]')?.getAttribute('aria-pressed') === 'true');
+  // 打字後復原：字不見、項目符號還在；再復原一次項目符號也拿掉
+  await page.keyboard.press('End'); await page.keyboard.type('X');
+  await run('第三段X').waitFor();
+  await page.keyboard.press('Control+z'); await run('第三段').waitFor();
+  assert.equal(await tb('項目符號').getAttribute('aria-pressed'), 'true');
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(() => document.querySelector('#preview .tb [aria-label="項目符號"]')?.getAttribute('aria-pressed') === 'false');
+  await page.keyboard.press('Control+y');
+  await page.waitForFunction(() => document.querySelector('#preview .tb [aria-label="項目符號"]')?.getAttribute('aria-pressed') === 'true');
+  await run('第三段').waitFor();
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#esave')]);
+  const z = await JSZip.loadAsync(fs.readFileSync(await d.path()));
+  const x = await z.file('word/document.xml').async('string');
+  const paras = [...x.matchAll(/<w:p\b[^>]*?(?:\/>|>.*?<\/w:p>)/gs)].map(m => m[0]);
+  const text = p => [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join('');
+  assert.deepEqual(paras.map(text), ['甲乙丙丁戊', '第二段', '第三段', '不要動']);
+  const bold = paras[0].match(/<w:r>(?:(?!<\/w:r>).)*乙丙<\/w:t><\/w:r>/s)?.[0];
+  assert.ok(bold, '乙丙 要拆成自己的 run'); assert.match(bold, /<w:b\/>/); assert.match(bold, /<w:color w:val="FF0000"\/>/);
+  assert.doesNotMatch(paras[0].replace(bold, ''), /<w:b\/>|<w:color/, '其他字不變');
+  assert.match(paras[1], /<w:jc w:val="center"\/>/);
+  const style = paras[2].match(/<w:pStyle w:val="([^"]+)"\/>/)?.[1];
+  assert.ok(style, '要有 w:pStyle'); assert.match(paras[2], /<w:numPr><w:ilvl w:val="0"\/><w:numId w:val="\d+"\/><\/w:numPr>/);
+  const styles = await z.file('word/styles.xml').async('string');
+  assert.match(styles, new RegExp(`w:styleId="${style}"[^>]*>\\s*<w:name w:val="heading 1"`, 'i'));
+  const numbering = await z.file('word/numbering.xml')?.async('string');
+  assert.match(numbering ?? '', /<w:numFmt w:val="bullet"\/>/, 'numbering.xml 要有項目符號定義');
+  const orig = await (await JSZip.loadAsync(buf)).file('word/document.xml').async('string');
+  const last = s => [...s.matchAll(/<w:p\b[^>]*?(?:\/>|>.*?<\/w:p>)/gs)].map(m => m[0])[3];
+  assert.equal(last(x), last(orig), '沒動到的段落 XML 原樣');
+});
 await test('Word 表格橫書不被當成直書，頁面等比縮放、縮放後仍可編輯', async () => {
   const z = await JSZip.loadAsync(docx);
   z.file('word/document.xml', (await z.file('word/document.xml').async('string')).replace(/<w:tcPr>/g, '<w:tcPr><w:textDirection w:val="lrTb"/>'));

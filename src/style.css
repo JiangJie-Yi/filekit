@@ -193,3 +193,23 @@ h2.cap { font-size: 14px; font-weight: 400; margin: 20px 0 8px; }
 /* Word 整頁連續編輯：不再逐段框起來 */
 .ed-word.ed-body { outline: none; caret-color: #0b6b50; }
 .ed-pane .ed-word .ed-run:hover, .ed-pane .ed-word .ed-run:focus { background: none; box-shadow: none; }
+/* Word「首頁」工具列 */
+.tb { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; padding: 4px 10px; border-bottom: 1px solid var(--line); background: var(--panel); color: var(--ink); }
+.tb-group { display: flex; flex: none; align-items: center; gap: 1px; padding-right: 6px; border-right: 1px solid var(--line); }
+.tb-group:last-child { border-right: 0; padding-right: 0; }
+.tb-btn { min-width: 26px; height: 28px; padding: 0 4px; border: 1px solid transparent; border-radius: 5px; background: none; color: inherit; font: inherit; font-size: 14px; line-height: 1; cursor: pointer; }
+.tb-btn small { font-size: 9px; margin-left: 1px; }
+.tb-btn:hover:not(:disabled) { background: var(--tint); }
+.tb-btn:focus-visible, .tb-select:focus-visible, .tb-color:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.tb-btn[aria-pressed=true] { background: var(--tint); border-color: var(--accent); color: var(--accent); }
+.tb-btn:disabled { opacity: .4; cursor: default; }
+.tb-select { height: 28px; max-width: 150px; padding: 0 4px; border: 1px solid var(--line); border-radius: 5px; background: var(--panel); color: var(--ink); font: inherit; font-size: 13px; }
+.tb-font { width: 112px; } .tb-size { width: 52px; } .tb-style { width: 80px; } .tb-group > .tb-select:not(.tb-font, .tb-size, .tb-style) { width: 74px; }
+.tb-color { width: 26px; height: 26px; padding: 0; border: 1px solid var(--line); border-radius: 4px; background: none; cursor: pointer; }
+@media (max-width: 700px) { .tb { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; padding: 4px 8px; } } /* 手機：一排，左右滑 */
+@media print {
+  .print-word body > :not(#print-root) { display: none !important; }
+  .print-word #print-root .ed-body { background: none; padding: 0; }
+  .print-word #print-root section { margin: 0 !important; box-shadow: none !important; break-after: page; }
+  .print-word #print-root .docx-wrapper { background: none !important; padding: 0 !important; }
+}
