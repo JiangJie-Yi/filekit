@@ -9,7 +9,7 @@ import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import * as D from 'docx';
 import { sampleDocx } from './fixtures/make-docx.mjs';
-import { sampleDoc, sampleXls } from './fixtures/make-legacy.mjs';
+import { sampleDoc, sampleDocTable, sampleXls } from './fixtures/make-legacy.mjs';
 
 const shots = process.env.OUT;
 const browser = await chromium.launch({ channel: 'chrome' });
@@ -205,6 +205,22 @@ await test('壞 Word、壞的舊版 .doc', async () => {
   await add([f('壞.docx', Buffer.from('x'))]); await page.click('#go'); await status('不是 .docx');
   await clear(); await add([f('old.doc', Buffer.from('x'))]); await page.locator('#list .bad').getByText('不是 Word 檔').waitFor();
   assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.textContent)), ['壓縮']);
+});
+await test('舊版 .doc 表格：照原本欄寬、跨欄、直向合併；空白格與格內換段不讓表格錯位', async () => {
+  await add([f('表格.doc', sampleDocTable())]);
+  await page.locator('#preview').getByText('台北').waitFor();
+  await act('upgrade');
+  const x = await (await JSZip.loadAsync((await convert()).data)).file('word/document.xml').async('string');
+  assert.equal(x.match(/<w:tbl>/g)?.length, 1, '格內換段不應把表格切斷');
+  assert.match(x, /<w:tblGrid><w:gridCol w:w="2000"\/><w:gridCol w:w="2000"\/><w:gridCol w:w="5000"\/><\/w:tblGrid>/);
+  const rows = [...x.matchAll(/<w:tr>.*?<\/w:tr>/gs)].map(m => m[0]);
+  assert.equal(rows.length, 2, '空白格不應被當成列結尾');
+  const cells = rows.map(r => [...r.matchAll(/<w:tc>.*?<\/w:tc>/gs)].map(m => m[0]));
+  assert.deepEqual(cells.map(r => r.length), [3, 2]);
+  assert.match(cells[0][0], /<w:vMerge w:val="restart"\/>.*姓名/s); assert.match(cells[1][0], /<w:vMerge w:val="continue"\/>/);
+  assert.match(cells[0][2], /甲<\/w:t>.*<\/w:p><w:p>.*乙<\/w:t>/s, '甲、乙 在同一格的兩段');
+  assert.match(cells[1][1], /<w:gridSpan w:val="2"\/>.*台北/s);
+  assert.match(rows[0], /<w:trHeight w:val="600"/);
 });
 await test('舊版 .doc：預覽、轉 PDF、轉 .docx、壓縮保留原檔', async () => {
   await add([f('舊文件.doc', sampleDoc())]);
