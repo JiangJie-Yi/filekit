@@ -1,9 +1,14 @@
-// 本地測試用：只開放本機連線，每次都讀最新建置的檔案。
+// 本地測試用：只開放本機連線，每次都讀最新建置的檔案；fonts/ 底下的字型也一起提供，跟線上版一樣。
 import http from 'node:http';
 import fs from 'node:fs';
-const file = new URL('FileKit.html', import.meta.url), port = +process.env.PORT || 5188;
+const root = new URL('./', import.meta.url), port = +process.env.PORT || 5188;
+const TYPES = { html: 'text/html; charset=utf-8', json: 'application/json', woff2: 'font/woff2' };
 http.createServer((req, res) => {
-  if (!['/', '/FileKit.html'].includes(req.url.split('?')[0])) return res.writeHead(404).end();
-  res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
+  let p = decodeURIComponent(req.url.split('?')[0]);
+  if (p === '/' || p === '/index.html') p = '/FileKit.html';
+  if (!(p === '/FileKit.html' || /^\/fonts\/[\w.-]+\.(woff2|json)$/.test(p))) return res.writeHead(404).end();
+  const file = new URL('.' + p, root);
+  if (!fs.existsSync(file)) return res.writeHead(404).end();
+  res.writeHead(200, { 'Content-Type': TYPES[p.split('.').pop()], 'Cache-Control': p.startsWith('/fonts/') ? 'max-age=3600' : 'no-store' });
   fs.createReadStream(file).pipe(res);
 }).listen(port, '127.0.0.1', () => console.log(`http://localhost:${port}`));

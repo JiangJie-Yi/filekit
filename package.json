@@ -4,10 +4,18 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test.mjs",
+    "test": "node test.mjs && node test-fonts.mjs",
     "start": "node serve.mjs"
   },
   "devDependencies": {
+    "@fontsource/arimo": "^5.3.1",
+    "@fontsource/caladea": "^5.3.1",
+    "@fontsource/carlito": "^5.3.1",
+    "@fontsource/cousine": "^5.3.1",
+    "@fontsource/lxgw-wenkai-tc": "^5.3.2",
+    "@fontsource/noto-sans-tc": "^5.3.2",
+    "@fontsource/noto-serif-tc": "^5.3.2",
+    "@fontsource/tinos": "^5.3.1",
     "7z-wasm": "^1.2.0",
     "docx": "^9.16.2",
     "docx-preview": "^0.4.1",

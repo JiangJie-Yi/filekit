@@ -14,6 +14,8 @@
 
 線上使用：https://jiangjie-yi.github.io/filekit/
 
+線上版附開源字型（思源黑體、思源宋體、霞鶩文楷，以及跟 Times New Roman、Arial、Calibri 等字寬相同的 Tinos、Arimo、Carlito…）。文件用到的字型電腦上沒有時，會自動下載對應的開源字型，只下載用得到的字；電腦上有就直接用電腦的。
+
 離線使用：下載 `FileKit.html`，雙擊開啟。
 
 開發：
