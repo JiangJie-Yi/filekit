@@ -4,7 +4,8 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node test.mjs", "start": "node serve.mjs"
+    "test": "node test.mjs",
+    "start": "node serve.mjs"
   },
   "devDependencies": {
     "docx": "^9.16.2",
@@ -14,5 +15,11 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "playwright-core": "^1.65.2"
+  },
+  "license": "MIT",
+  "description": "PDF 轉換工具：單一 HTML 離線使用，PDF 與圖片、Word、TXT 互轉，合併與整理 PDF",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/JiangJie-Yi/PdfConverter.git"
   }
 }
