@@ -1,4 +1,4 @@
-// 檔案百寶箱：檔案丟一次，再選要做什麼。
+// 百寶箱：檔案丟一次，再選要做什麼。
 import JSZip from 'jszip';
 import { degrees } from 'pdf-lib';
 import * as C from './convert.js';

@@ -19,7 +19,7 @@
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "license": "MIT",
-  "description": "檔案百寶箱 FileKit：單一 HTML 離線使用。PDF 與圖片、Word、TXT 互轉，合併整理 PDF，壓縮解壓縮 ZIP／7z／RAR，直接編輯 Word、Excel",
+  "description": "百寶箱 FileKit：單一 HTML 離線使用。PDF 與圖片、Word、TXT 互轉，合併整理 PDF，壓縮解壓縮 ZIP／7z／RAR，直接編輯 Word、Excel",
   "repository": {
     "type": "git",
     "url": "https://github.com/JiangJie-Yi/filekit.git"
