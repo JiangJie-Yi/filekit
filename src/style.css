@@ -46,7 +46,10 @@ button { cursor: pointer; }
 
 .drop { margin-top: 20px; background: var(--panel); border: 2px dashed var(--line); border-radius: 8px; }
 .drop.over { border-color: var(--accent); background: var(--tint); }
-.drop.empty .pickbar { flex-direction: column; justify-content: center; min-height: 220px; padding-block: 10vh; text-align: center; }
+/* 空白時：插圖、兩個等寬並排的按鈕、提示文字，間距一致，整組在框內上下左右置中 */
+.drop.empty .pickbar { display: grid; grid-template-columns: repeat(2, minmax(0, 168px)); justify-content: center; justify-items: stretch; align-content: center; gap: 24px 12px; min-height: 220px; padding: clamp(32px, 9vh, 88px) 20px; text-align: center; }
+.drop.empty .hero, .drop.empty .hint { grid-column: 1 / -1; justify-self: center; }
+.drop.empty .add { padding-inline: 8px; }
 .drop.empty .clear { display: none; }
 .pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; }
 .layout > .work { min-width: 0; }

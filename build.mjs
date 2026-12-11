@@ -20,6 +20,7 @@ const assets = {
 const safe = s => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 const html = fs.readFileSync('src/index.html', 'utf8')
   .replace('/*STYLE*/', () => fs.readFileSync('src/style.css', 'utf8') + fs.readFileSync('src/art.css', 'utf8'))
+  .replace(/<!--ART:(\w+)-->/g, (_, n) => fs.readFileSync(`src/art-${n}.svg`, 'utf8').trim())
   .replace('/*FAVICON*/', () => fs.readFileSync('src/favicon.txt', 'utf8'))
   .replace('/*WASM*/', () => fs.readFileSync('node_modules/7z-wasm/7zz.wasm').toString('base64'))
   .replace('/*ASSETS*/', () => JSON.stringify(assets).replace(/</g, '\\u003c'));
