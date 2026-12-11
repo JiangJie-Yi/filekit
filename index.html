@@ -141,7 +141,8 @@ progress { width: 100%; height: 8px; margin-top: 14px; accent-color: var(--accen
 }
 
 /* 還沒有檔案：只有拖放區，放在畫面正中間；加入檔案後右邊才長出預覽區 */
-.layout:has(#drop.empty) { grid-template-columns: minmax(0, 720px); justify-content: center; margin-top: 6vh; }
+/* 空白時拖放區在畫面上下左右都置中（頂部列以下的可見範圍） */
+.layout:has(#drop.empty) { grid-template-columns: minmax(0, 720px); justify-content: center; align-content: center; min-height: calc(100vh - var(--top) - var(--gap) - var(--end)); min-height: calc(100dvh - var(--top) - var(--gap) - var(--end)); }
 .layout:has(#drop.empty) > .preview { display: none; }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes pv-in { from { opacity: 0; translate: var(--pv-from, 48px 0); } }
