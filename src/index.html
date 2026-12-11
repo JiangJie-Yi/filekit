@@ -6,10 +6,17 @@
 <title>檔案百寶箱 FileKit</title>
 <link rel="icon" href="data:,">
 <style>/*STYLE*/</style>
+<script>try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch { /* 無痕模式 */ }</script>
 </head>
 <body>
 <main>
-  <h1>檔案百寶箱 <span class="en">FileKit</span></h1>
+  <header class="top">
+    <h1>檔案百寶箱 <span class="en">FileKit</span></h1>
+    <div class="formats theme" role="radiogroup" aria-label="配色">
+      <label><input type="radio" name="theme" value="light" aria-label="淺色"><span aria-hidden="true">☀</span><span class="tl">淺色</span></label>
+      <label><input type="radio" name="theme" value="dark" aria-label="深色"><span aria-hidden="true">☾</span><span class="tl">深色</span></label>
+    </div>
+  </header>
   <div class="layout">
     <div class="work">
       <section id="drop" class="drop" aria-label="檔案">
@@ -65,6 +72,16 @@
 </main>
 <script type="text/plain" id="wasm7z">/*WASM*/</script>
 <script type="application/json" id="assets">/*ASSETS*/</script>
+<script>
+// 深色／淺色切換：沒選過就跟著系統，選過就記住
+(() => {
+  const root = document.documentElement, system = matchMedia('(prefers-color-scheme: dark)');
+  const sync = () => { const now = root.dataset.theme || (system.matches ? 'dark' : 'light'); for (const i of document.querySelectorAll('input[name=theme]')) i.checked = i.value === now; };
+  for (const i of document.querySelectorAll('input[name=theme]')) i.onchange = () => { root.dataset.theme = i.value; try { localStorage.setItem('theme', i.value); } catch { /* 無痕模式 */ } };
+  system.addEventListener('change', sync);
+  sync();
+})();
+</script>
 <script>/*CODE*/</script>
 </body>
 </html>

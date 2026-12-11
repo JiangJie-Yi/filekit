@@ -316,7 +316,7 @@ await test('右半邊預覽：PDF 逐頁、圖片、Word、TXT、解壓縮的檔
   await clear(); await add([f('照片.jpg', jpg), f('筆記.txt', Buffer.from('第一行\n第二行'))]);
   await page.locator('#preview img.pv-img').waitFor();
   await page.click('#list li:nth-child(2) .name'); await page.locator('#preview pre').getByText('第二行').waitFor();
-  await clear(); await page.getByText('把檔案拖進左邊').waitFor();
+  await clear(); await page.locator('#preview').waitFor({ state: 'hidden' }); // 沒有檔案時預覽區收起來
   await add([f('sample.rar', fs.readFileSync('fixtures/sample.rar'))]);
   await page.click('#go'); await page.getByText('解出 3 個檔案').waitFor();
   await page.getByTitle('預覽 test.txt').click(); await page.locator('#preview pre').getByText('test text document').waitFor();
@@ -401,6 +401,33 @@ await test('停止', async () => {
   await page.waitForFunction(() => !go.disabled); await page.evaluate(() => { go.click(); go.click(); });
   await status('已停止');
   await page.selectOption('#dpi', '150');
+});
+await test('深色／淺色切換：記住選擇，沒選過就跟系統', async () => {
+  const look = () => page.evaluate(() => [getComputedStyle(document.body).backgroundColor, document.querySelector('input[name=theme]:checked')?.value]);
+  const DARK = 'rgb(20, 25, 23)', LIGHT = 'rgb(238, 241, 240)';
+  await page.emulateMedia({ colorScheme: 'light' }); await page.evaluate(() => localStorage.removeItem('theme')); await page.reload();
+  assert.deepEqual(await look(), [LIGHT, 'light']);
+  await page.getByLabel('深色', { exact: true }).check({ force: true }); assert.deepEqual(await look(), [DARK, 'dark']);
+  await page.reload(); assert.deepEqual(await look(), [DARK, 'dark'], '重新整理後要記得深色');
+  await page.emulateMedia({ colorScheme: 'dark' }); await page.getByLabel('淺色', { exact: true }).check({ force: true });
+  await page.reload(); assert.deepEqual(await look(), [LIGHT, 'light'], '系統深色時仍可選淺色');
+  await page.evaluate(() => localStorage.removeItem('theme')); await page.reload();
+  assert.deepEqual(await look(), [DARK, 'dark'], '沒選過就跟系統');
+  await page.emulateMedia({ colorScheme: 'light' });
+  await page.waitForFunction(() => document.querySelector('input[name=theme]:checked')?.value === 'light', null, { timeout: 3000 });
+  assert.deepEqual(await look(), [LIGHT, 'light'], '系統切換時跟著變');
+});
+await test('頂部列捲動時固定在上方，預覽區不被蓋住', async () => {
+  await page.setViewportSize({ width: 1400, height: 700 });
+  await add([...Array.from({ length: 12 }, (_, i) => f(`n${i}.txt`, Buffer.from('x'.repeat(i + 1)))), f('銷售.xlsx', fs.readFileSync('fixtures/sample.xlsx'))]);
+  await page.click('#list .name >> text=銷售.xlsx'); await page.locator('#preview .ed-grid').waitFor();
+  for (const y of [300, 99999]) {
+    await page.evaluate(y => scrollTo(0, y), y); await page.waitForTimeout(100);
+    const v = await page.evaluate(() => { const t = document.querySelector('.top').getBoundingClientRect(), p = document.querySelector('#preview').getBoundingClientRect(); return { y: scrollY, top: t.top, bottom: t.bottom, pv: p.top, pvEnd: p.bottom, h: innerHeight, hit: !!document.elementFromPoint(innerWidth / 2, 20)?.closest('.top') }; });
+    assert.ok(v.y > 0 && v.top === 0 && v.hit, `頂部列應固定：${JSON.stringify(v)}`);
+    assert.ok(v.pv >= v.bottom && v.pvEnd <= v.h, `預覽區不應被蓋住：${JSON.stringify(v)}`);
+  }
+  await page.evaluate(() => scrollTo(0, 0)); await page.setViewportSize({ width: 1000, height: 800 });
 });
 await test('手機寬度不橫向溢出、深色模式', async () => {
   await add([f('x.pdf', doc3), f('1.jpg', jpg)]); await pages(3);
