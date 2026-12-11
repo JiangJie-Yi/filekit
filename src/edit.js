@@ -22,60 +22,306 @@ const tag = (part, i) => '' + [...`${part}.${i}`].map(c => c === '.' ? '' 
 const TAG = /([-]+)([-]+)/g;
 const num = s => +[...s].map(c => c.charCodeAt(0) - 0xe010).join('');
 
+const XMLNS = 'http://www.w3.org/XML/1998/namespace';
+const ZW = '\u200b'; // 空的文字區塊放一個零寬字元，游標才停得進去；存檔時去掉
+const isW = (n, name) => n?.nodeType === 1 && n.namespaceURI === W && n.localName === name;
+const child = (n, name) => n && [...n.childNodes].find(c => isW(c, name));
+const up = (n, name) => { while (n && !isW(n, name)) n = n.parentNode; return n; };
+const setT = (t, s) => { t.textContent = s; if (/^\s|\s$|\s\s/.test(s)) t.setAttributeNS(XMLNS, 'xml:space', 'preserve'); };
+
 async function openWord(file) {
   const zip = await JSZip.loadAsync(file).catch(() => { throw new Error('檔案有密碼保護、已損壞，或不是 .docx'); });
   const parts = ['word/document.xml', ...Object.keys(zip.files).filter(p => /^word\/(header|footer)\d*\.xml$/.test(p))].filter(p => zip.file(p));
-  const docs = [], marked = await JSZip.loadAsync(file);
-  for (const [k, path] of parts.entries()) {
-    const doc = await xml(zip, path), ts = [...doc.getElementsByTagNameNS(W, 't')];
-    docs.push({ path, doc, ts });
-    const copy = doc.cloneNode(true);
-    fixTextDirection(copy); // 只影響畫面，存檔用的是原本的 doc
-    [...copy.getElementsByTagNameNS(W, 't')].forEach((t, i) => { t.textContent = tag(k, i) + t.textContent; });
-    put(marked, path, copy);
+  const docs = [];
+  for (const path of parts) {
+    const doc = await xml(zip, path), created = new Set();
+    // 沒有文字的段落（空行、只有圖片）補一個空的文字區塊，才有地方打字；存檔時仍是空的就拿掉
+    for (const p of [...doc.getElementsByTagNameNS(W, 'p')]) {
+      if (p.getElementsByTagNameNS(W, 't').length) continue;
+      const r = doc.createElementNS(W, 'w:r'), mark = child(child(p, 'pPr'), 'rPr');
+      if (mark) {
+        const rPr = mark.cloneNode(true);
+        for (const c of [...rPr.childNodes]) if (/^(ins|del|moveFrom|moveTo|rPrChange)$/.test(c.localName)) c.remove();
+        r.append(rPr);
+      }
+      const t = doc.createElementNS(W, 'w:t');
+      r.append(t); p.append(r); created.add(t);
+    }
+    docs.push({ path, doc, ts: [...doc.getElementsByTagNameNS(W, 't')], created });
   }
-  const blob = await marked.generateAsync({ type: 'blob' });
-  return { file, kind: 'word', zip, docs, blob, edits: new Map() };
+  return { file, kind: 'word', zip, docs, edits: new Map() };
+}
+
+/** 依目前的內容（含已做的修改）產生加了編號的 docx 給 docx-preview 排版。 */
+async function markedBlob(it) {
+  const z = await JSZip.loadAsync(it.file);
+  for (const [k, d] of it.docs.entries()) {
+    const idx = new Map(d.ts.map((t, i) => [t, i]));
+    const copy = d.doc.cloneNode(true);
+    fixTextDirection(copy); // 只影響畫面，存檔用的是原本的 doc
+    const a = [...d.doc.getElementsByTagNameNS(W, 't')], b = [...copy.getElementsByTagNameNS(W, 't')];
+    a.forEach((t, j) => { b[j].textContent = tag(k, idx.get(t)) + t.textContent; });
+    put(z, d.path, copy);
+  }
+  return z.generateAsync({ type: 'blob' });
 }
 
 async function showWord(it) {
   const body = el('div', { className: 'ed-body ed-word' }), style = el('div');
   $edit.replaceChildren(header(it), el('div', { className: 'pv-body' }, style, body));
-  await renderAsync(it.blob, body, style, { className: 'eddocx', inWrapper: true, ignoreLastRenderedPageBreak: false, experimental: true });
-  // 把編號換成可編輯的 span
+  await renderAsync(await markedBlob(it), body, style, { className: 'eddocx', inWrapper: true, ignoreLastRenderedPageBreak: true, experimental: true });
+  // 把編號換成文字區塊（span），整頁成為一個可以連續編輯的區域
   const walk = document.createTreeWalker(body, NodeFilter.SHOW_TEXT), nodes = [];
-  for (let n; (n = walk.nextNode());) if (n.data.includes('')) nodes.push(n);
+  for (let n; (n = walk.nextNode());) if (n.data.includes('\ue000')) nodes.push(n);
   for (const n of nodes) {
     const parts = n.data.split(TAG); // [前文, part, index, 文字, part, index, 文字…]
     const frag = document.createDocumentFragment();
     if (parts[0]) frag.append(parts[0]);
     for (let i = 1; i < parts.length; i += 3) {
-      const key = `${num(parts[i])}.${num(parts[i + 1])}`;
-      const span = el('span', { className: 'ed-run', textContent: it.edits.get(key) ?? parts[i + 2], spellcheck: false });
-      span.contentEditable = 'plaintext-only';
-      span.dataset.key = key;
+      const span = el('span', { className: 'ed-run', textContent: parts[i + 2] || ZW });
+      span.dataset.key = `${num(parts[i])}.${num(parts[i + 1])}`;
       frag.append(span);
     }
     n.replaceWith(frag);
   }
-  body.addEventListener('beforeinput', e => { if (/insertParagraph|insertLineBreak/.test(e.inputType)) e.preventDefault(); });
-  body.addEventListener('input', e => {
-    const s = e.target.closest?.('.ed-run');
-    if (!s) return;
-    it.edits.set(s.dataset.key, s.textContent);
-    dirty(it);
-  });
-  const fit = () => { const w = body.querySelector('section')?.offsetWidth; if (w) body.style.zoom = Math.min(1, (body.parentElement.clientWidth - 24) / w); };
+  body.contentEditable = 'plaintext-only';
+  body.spellcheck = false;
+  wordEditing(it, body);
+  // 每一頁各自縮到預覽寬（直式、橫式頁寬度不同）
+  const fit = () => { const room = body.parentElement.clientWidth - 24; for (const s of body.querySelectorAll('section')) { s.style.zoom = ''; s.style.zoom = Math.min(1, room / s.offsetWidth); } };
   fit(); new ResizeObserver(fit).observe(body.parentElement);
 }
 
+/* ----- 整頁連續編輯：打字、刪除、換段、接段都自己處理，同步改到 XML ----- */
+
+function wordEditing(it, host) {
+  const sel = getSelection();
+  const runs = () => [...host.querySelectorAll('.ed-run')];
+  const tOf = span => { const [k, i] = span.dataset.key.split('.').map(Number); return it.docs[k].ts[i]; };
+  const partOf = span => it.docs[+span.dataset.key.split('.')[0]];
+  const textOf = span => span.textContent.replaceAll(ZW, '');
+  const paraOf = span => { const p = span.closest('p'); return p && host.contains(p) ? p : null; };
+  const shared = span => host.querySelectorAll(`.ed-run[data-key="${span.dataset.key}"]`).length > 1; // 頁首頁尾每頁都有一份
+  let count = 0;
+  const touched = key => { it.edits.set(key, true); dirty(it); };
+
+  /** 改一個區塊的文字，同步到 XML 和其他頁的同一個頁首頁尾。 */
+  const setText = (span, s) => {
+    for (const x of host.querySelectorAll(`.ed-run[data-key="${span.dataset.key}"]`)) x.textContent = s || ZW;
+    setT(tOf(span), s);
+    touched(span.dataset.key);
+  };
+  const caretTo = (span, off) => {
+    const node = span.firstChild ?? span.appendChild(document.createTextNode(ZW));
+    sel.collapse(node, textOf(span) ? off : node.data.length);
+  };
+
+  /** DOM 上的位置 → { 區塊, 去掉零寬字元後的位移 } */
+  const where = (node, offset) => {
+    const span = (node.nodeType === 1 ? node : node.parentElement)?.closest('.ed-run');
+    if (span && host.contains(span)) {
+      const r = document.createRange(); r.setStart(span, 0); r.setEnd(node, offset);
+      return { span, off: Math.min(r.toString().replaceAll(ZW, '').length, textOf(span).length) };
+    }
+    // 游標落在區塊之外：靠到同一段裡前一個（或後一個）區塊
+    const p = (node.nodeType === 1 ? node : node.parentElement)?.closest('p');
+    const pool = p && host.contains(p) && p.querySelector('.ed-run') ? [...p.querySelectorAll('.ed-run')] : runs();
+    const r = document.createRange(); r.setStart(node, offset);
+    let before = null;
+    for (const s of pool) { if (r.comparePoint(s, s.childNodes.length) <= 0) before = s; else break; }
+    if (before) return { span: before, off: textOf(before).length };
+    return pool[0] ? { span: pool[0], off: 0 } : null;
+  };
+  const caret = () => sel.rangeCount && host.contains(sel.anchorNode) ? where(sel.anchorNode, sel.anchorOffset) : null;
+
+  /** XML：把 t 之後（同一段內）的東西拆到新的一段。 */
+  const splitXml = (t, t2) => {
+    const xp = up(t, 'p');
+    let cur = t, tail = t2;
+    while (cur.parentNode !== xp) {
+      const par = cur.parentNode, c = par.cloneNode(false);
+      const rPr = isW(par, 'r') && child(par, 'rPr');
+      if (rPr) c.append(rPr.cloneNode(true));
+      c.append(tail);
+      while (cur.nextSibling) c.append(cur.nextSibling);
+      tail = c; cur = par;
+    }
+    const xp2 = xp.cloneNode(false);
+    for (const a of [...xp2.attributes]) if (/^(paraId|textId)$/.test(a.localName)) xp2.removeAttributeNode(a);
+    const pPr = child(xp, 'pPr');
+    if (pPr) { xp2.append(pPr.cloneNode(true)); child(pPr, 'sectPr')?.remove(); } // 分節符號留在後一段
+    xp2.append(tail);
+    while (cur.nextSibling) xp2.append(cur.nextSibling);
+    xp.after(xp2);
+  };
+  /** 畫面：同樣的拆法。 */
+  const splitDom = (span, span2, p) => {
+    let cur = span, tail = span2;
+    while (cur.parentNode !== p) {
+      const par = cur.parentNode, c = par.cloneNode(false);
+      c.append(tail);
+      while (cur.nextSibling) c.append(cur.nextSibling);
+      tail = c; cur = par;
+    }
+    const p2 = p.cloneNode(false);
+    p2.append(tail);
+    while (cur.nextSibling) p2.append(cur.nextSibling);
+    p.after(p2);
+  };
+
+  /** Enter：在游標處拆成兩段。 */
+  const split = () => {
+    const at = caret();
+    if (!at) return;
+    const { span, off } = at, p = paraOf(span);
+    if (!p || shared(span)) return;
+    const s = textOf(span), d = partOf(span), t = tOf(span);
+    const t2 = d.doc.createElementNS(W, 'w:t');
+    setT(t2, s.slice(off));
+    d.ts.push(t2); d.created.add(t2);
+    const span2 = span.cloneNode(false);
+    span2.dataset.key = `${span.dataset.key.split('.')[0]}.${d.ts.length - 1}`;
+    span2.textContent = s.slice(off) || ZW;
+    setText(span, s.slice(0, off));
+    splitXml(t, t2);
+    splitDom(span, span2, p);
+    touched('p' + ++count);
+    caretTo(span2, 0);
+  };
+
+  /** 把段落 b 接到段落 a 後面（b 緊接在 a 之後的同一層）。 */
+  const merge = (a, b) => {
+    const ra = a.querySelector('.ed-run'), rb = b.querySelector('.ed-run');
+    if (!ra || !rb || shared(ra) || shared(rb) || a.parentElement !== b.parentElement) return false;
+    const xa = up(tOf(ra), 'p'), xb = up(tOf(rb), 'p');
+    if (!xa || !xb || xa === xb || xa.parentNode !== xb.parentNode) return false;
+    const sect = child(child(xb, 'pPr'), 'sectPr');
+    if (sect) { // 後段帶著分節符號：移到前段
+      let pPr = child(xa, 'pPr');
+      if (!pPr) { pPr = xa.ownerDocument.createElementNS(W, 'w:pPr'); xa.prepend(pPr); }
+      child(pPr, 'sectPr')?.remove(); pPr.append(sect);
+    }
+    for (const c of [...xb.childNodes]) if (!isW(c, 'pPr')) xa.append(c);
+    xb.remove();
+    a.append(...b.childNodes); b.remove();
+    touched('p' + ++count);
+    return true;
+  };
+
+  /** 刪掉選取的範圍；跨段時把頭尾兩段接起來，中間的段落刪掉。 */
+  const removeSelection = () => {
+    if (!sel.rangeCount || sel.isCollapsed) return;
+    const range = sel.getRangeAt(0);
+    const a = where(range.startContainer, range.startOffset), b = where(range.endContainer, range.endOffset);
+    if (!a || !b) return;
+    if (a.span === b.span) {
+      const s = textOf(a.span);
+      setText(a.span, s.slice(0, a.off) + s.slice(b.off));
+      return caretTo(a.span, a.off);
+    }
+    const all = runs(), i = all.indexOf(a.span), j = all.indexOf(b.span);
+    const sa = textOf(a.span), sb = textOf(b.span);
+    setText(a.span, sa.slice(0, a.off));
+    for (const s of all.slice(i + 1, j)) setText(s, '');
+    setText(b.span, sb.slice(b.off));
+    const pa = paraOf(a.span), pb = paraOf(b.span);
+    if (pa && pb && pa !== pb && pa.parentElement === pb.parentElement) {
+      const middle = [];
+      for (let n = pa.nextElementSibling; n && n !== pb; n = n.nextElementSibling) middle.push(n);
+      // 中間只有一般段落時才整段刪掉並接起來；夾著表格就只清掉文字
+      if (middle.every(n => n.localName === 'p' && n.querySelector('.ed-run') && !shared(n.querySelector('.ed-run')))) {
+        for (const n of middle) { up(tOf(n.querySelector('.ed-run')), 'p')?.remove(); n.remove(); }
+        merge(pa, pb);
+      }
+    }
+    caretTo(a.span, a.off);
+  };
+
+  const insert = text => {
+    removeSelection();
+    const at = caret();
+    if (!at) return;
+    const s = textOf(at.span);
+    setText(at.span, s.slice(0, at.off) + text + s.slice(at.off));
+    caretTo(at.span, at.off + text.length);
+  };
+  const insertLines = text => {
+    const lines = text.replace(/\r\n?/g, '\n').split('\n');
+    lines.forEach((line, i) => { if (i) split(); if (line) insert(line); });
+  };
+
+  const extend = { deleteContentBackward: ['backward', 'character'], deleteContentForward: ['forward', 'character'],
+    deleteWordBackward: ['backward', 'word'], deleteWordForward: ['forward', 'word'],
+    deleteSoftLineBackward: ['backward', 'lineboundary'], deleteSoftLineForward: ['forward', 'lineboundary'],
+    deleteHardLineBackward: ['backward', 'paragraphboundary'], deleteHardLineForward: ['forward', 'paragraphboundary'] };
+
+  host.addEventListener('beforeinput', e => {
+    const type = e.inputType;
+    if (type === 'insertCompositionText') return; // 輸入法選字交給瀏覽器
+    e.preventDefault();
+    if (type === 'insertText' || type === 'insertReplacementText') insert(e.data ?? e.dataTransfer?.getData('text/plain') ?? '');
+    else if (type === 'insertFromPaste') insertLines(e.dataTransfer?.getData('text/plain') ?? '');
+    else if (type === 'insertParagraph' || type === 'insertLineBreak') { removeSelection(); split(); }
+    else if (type === 'deleteByCut' || type === 'deleteContent') removeSelection();
+    else if (extend[type]) {
+      if (sel.isCollapsed) {
+        const start = caret();
+        // 一次多選一個字；碰到只有零寬字元的空區塊就再多選，直到真的選到字或跨到別段
+        for (let n = 0; n < 4; n++) {
+          sel.modify('extend', ...extend[type]);
+          if (sel.isCollapsed) return;
+          const r = sel.getRangeAt(0);
+          if (r.toString().replaceAll(ZW, '') || where(r.startContainer, r.startOffset)?.span !== start?.span && paraOf(where(r.startContainer, r.startOffset).span) !== paraOf(start.span)
+            || where(r.endContainer, r.endOffset)?.span !== start?.span && paraOf(where(r.endContainer, r.endOffset).span) !== paraOf(start.span)) break;
+        }
+      }
+      removeSelection();
+    }
+    // 其餘（復原、格式、拖放）不處理，避免弄壞文件結構
+  });
+  host.addEventListener('compositionstart', () => { if (!sel.isCollapsed) removeSelection(); });
+  host.addEventListener('input', e => {
+    // 輸入法打進來的字：寫回 XML，順便把空區塊的零寬字元拿掉
+    const at = caret();
+    if (!at) return;
+    const span = at.span, raw = span.textContent, clean = raw.replaceAll(ZW, '');
+    for (const x of host.querySelectorAll(`.ed-run[data-key="${span.dataset.key}"]`)) if (x !== span) x.textContent = clean || ZW;
+    setT(tOf(span), clean);
+    touched(span.dataset.key);
+    if (!e.isComposing && raw !== (clean || ZW)) { span.textContent = clean || ZW; caretTo(span, at.off); }
+  });
+  host.addEventListener('compositionend', () => {
+    const at = caret();
+    if (!at) return;
+    const clean = at.span.textContent.replaceAll(ZW, '');
+    at.span.textContent = clean || ZW; caretTo(at.span, at.off);
+  });
+  host.addEventListener('drop', e => e.preventDefault());
+  // 游標落在文字區塊之外（段落空白處、圖片旁）時，移進最近的區塊，打字才會進到文件裡
+  const snap = () => {
+    if (!host.isConnected) return document.removeEventListener('selectionchange', snap);
+    if (!sel.rangeCount || !sel.isCollapsed || !host.contains(sel.anchorNode)) return;
+    const at = where(sel.anchorNode, sel.anchorOffset);
+    if (!at) return;
+    const node = at.span.firstChild, off = textOf(at.span) ? at.off : node?.data.length;
+    if (node && (sel.anchorNode !== node || sel.anchorOffset !== off)) sel.collapse(node, off);
+  };
+  document.addEventListener('selectionchange', snap);
+}
+
 async function saveWord(it) {
-  for (const [key, text] of it.edits) {
-    const [k, i] = key.split('.').map(Number), t = it.docs[k].ts[i];
-    t.textContent = text;
-    if (/^\s|\s$|\s\s/.test(text)) t.setAttributeNS('http://www.w3.org/XML/1998/namespace', 'xml:space', 'preserve');
+  for (const d of it.docs) {
+    // 存檔用複本：拿掉當初補上、最後仍是空的文字區塊
+    const copy = d.doc.cloneNode(true);
+    const a = [...d.doc.getElementsByTagNameNS(W, 't')], b = [...copy.getElementsByTagNameNS(W, 't')];
+    a.forEach((t, j) => {
+      if (!d.created.has(t) || t.textContent) return;
+      const r = b[j].parentNode;
+      b[j].remove();
+      if (isW(r, 'r') && ![...r.childNodes].some(c => c.nodeType === 1 && !isW(c, 'rPr'))) r.remove();
+    });
+    put(it.zip, d.path, copy);
   }
-  for (const d of it.docs) put(it.zip, d.path, d.doc);
   return it.zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' });
 }
 
@@ -316,7 +562,6 @@ async function saveItem(it) {
     el('a', { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 60000);
     it.dirty = false; it.zip = await JSZip.loadAsync(blob);
-    if (it.kind === 'word') it.docs = await Promise.all(it.docs.map(async d => { const doc = await xml(it.zip, d.path); return { ...d, doc, ts: [...doc.getElementsByTagNameNS(W, 't')] }; }));
     s.textContent = `已下載 ${name}`;
     changed(it);
   } catch (e) { console.warn(e); s.textContent = '儲存失敗：' + e.message; b.disabled = false; }

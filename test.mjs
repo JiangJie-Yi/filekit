@@ -7,6 +7,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
+import * as D from 'docx';
 import { sampleDocx } from './fixtures/make-docx.mjs';
 import { sampleDoc, sampleXls } from './fixtures/make-legacy.mjs';
 
@@ -325,9 +326,8 @@ await test('編輯 Word：改字後存檔，其他格式不變', async () => {
   await add([f('報告.docx', docx)]);
   const title = page.locator('#preview .ed-run', { hasText: '年度報告' });
   await title.waitFor(); await title.click(); await page.keyboard.press('End'); await page.keyboard.type('（修訂）');
-  await page.keyboard.press('Enter');
   const right = page.locator('#preview .ed-run', { hasText: /^右邊$/ });
-  await right.click(); await page.keyboard.press('Control+A'); await page.keyboard.type('Right');
+  await right.evaluate(n => getSelection().selectAllChildren(n)); await page.keyboard.type('Right');
   await page.getByText('已修改 2 處').first().waitFor();
   await page.locator('#list').getByText('已修改').waitFor();
   await shot('edit-word');
@@ -343,6 +343,55 @@ await test('編輯 Word：改字後存檔，其他格式不變', async () => {
   await clear(); await add([f('改.docx', saved)]); const pdf = await convert();
   await clear(); await add([f('改.pdf', pdf.data)]); await page.locator('#list').getByText(/\d+ 頁/).first().waitFor(); await fmt('txt');
   assert.match((await convert()).data.toString(), /年度報告（修訂）/);
+});
+await test('編輯 Word：一行一行往下打、Enter 換段、Backspace 接段、空段打字、輸入法', async () => {
+  const doc = new D.Document({ sections: [{ children: [
+    new D.Paragraph({ alignment: 'center', children: [new D.TextRun({ text: '第一段', bold: true }), new D.TextRun('文字')] }),
+    new D.Paragraph({ indent: { left: 720 }, children: [new D.TextRun('第二段')] }),
+    new D.Paragraph({ children: [] }),
+    new D.Paragraph({ indent: { left: 360 }, children: [new D.TextRun({ text: '第四段', italics: true })] }),
+    new D.Paragraph({ children: [new D.TextRun('末段')] }),
+  ] }] });
+  await add([f('連續.docx', await D.Packer.toBuffer(doc))]);
+  const run = t => page.locator('#preview .ed-run', { hasText: new RegExp(`^${t}$`) });
+  await run('文字').waitFor();
+  // 方向鍵往下移到第二段尾巴打字，再往下到空段打字
+  await run('文字').click(); await page.keyboard.press('End'); await page.keyboard.press('ArrowDown'); await page.keyboard.press('End');
+  await page.keyboard.type('A');
+  await run('第二段A').waitFor();
+  await page.keyboard.press('ArrowDown'); await page.keyboard.type('空段打字');
+  await run('空段打字').waitFor();
+  // Enter 在「第四段」中間拆段
+  await run('第四段').click(); await page.keyboard.press('Home'); await page.keyboard.press('ArrowRight'); await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('Enter'); await page.keyboard.type('新');
+  await run('新段').waitFor(); await run('第四').waitFor();
+  // 在第二段段首按 Backspace 接回第一段
+  await run('第二段A').click(); await page.keyboard.press('Home'); await page.keyboard.press('Backspace');
+  assert.equal(await page.evaluate(() => document.querySelector('#preview .ed-run[data-key]')?.closest('p').textContent.replace(/​/g, '')), '第一段文字第二段A');
+  // 選取跨兩段刪掉：從「第四」的「四」到「新段」的「新」
+  await page.evaluate(() => {
+    const runs = [...document.querySelectorAll('#preview .ed-run')];
+    const a = runs.find(n => n.textContent === '第四'), b = runs.find(n => n.textContent === '新段');
+    getSelection().setBaseAndExtent(a.firstChild, 1, b.firstChild, 1);
+  });
+  await page.keyboard.press('Delete');
+  await page.waitForFunction(() => [...document.querySelectorAll('#preview p')].some(p => p.textContent.replace(/\u200b/g, '') === '第段'));
+  // 輸入法：在「末段」前面用注音打「最」
+  await run('末段').click(); await page.keyboard.press('Home');
+  const cdp = await page.context().newCDPSession(page);
+  await cdp.send('Input.imeSetComposition', { text: 'ㄗㄨㄟˋ', selectionStart: 4, selectionEnd: 4 });
+  await cdp.send('Input.insertText', { text: '最' });
+  await run('最末段').waitFor();
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#esave')]);
+  const x = await (await JSZip.loadAsync(fs.readFileSync(await d.path()))).file('word/document.xml').async('string');
+  assert.doesNotMatch(x, /[-​]/);
+  const paras = [...x.matchAll(/<w:p\b[^>]*?(?:\/>|>.*?<\/w:p>)/gs)].map(m => m[0]);
+  const text = p => [...p.matchAll(/<w:t(?:\s[^>]*)?>([^<]*)<\/w:t>/g)].map(m => m[1]).join('');
+  assert.deepEqual(paras.map(text), ['第一段文字第二段A', '空段打字', '第段', '最末段']);
+  assert.match(paras[0], /<w:jc w:val="center"\/>/); assert.match(paras[0], /<w:b\/>.*?第一段/s, '粗體要保留');
+  assert.match(paras[2], /<w:ind w:left="360"\/>/); assert.match(paras[2], /<w:i\/>/, '斜體要保留');
+  assert.doesNotMatch(paras[0], /<w:ind w:left="720"/, '接段後用前一段的段落格式');
+  assert.equal(paras.filter(p => /<w:t[ >]<\/w:t>|<w:t\/>/.test(p)).length, 0, '不應留下空的文字區塊');
 });
 await test('Word 表格橫書不被當成直書，頁面等比縮放、縮放後仍可編輯', async () => {
   const z = await JSZip.loadAsync(docx);
