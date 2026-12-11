@@ -1,26 +1,31 @@
-# PDF 轉換工具
+# 檔案百寶箱 FileKit
 
-單一 HTML 檔，雙擊就能在瀏覽器使用，不需安裝、可離線，檔案不會上傳。
+單一 HTML 檔，雙擊就能在瀏覽器使用，不需安裝、可離線。
 
-- PDF → JPG、PNG、WebP、Word（.docx）、TXT
-- 圖片、Word、TXT、PDF → PDF（可合併）
-- PDF 整理：合併多個 PDF、每頁拆成單檔、擷取指定頁、旋轉；有密碼的 PDF 也能處理
+檔案丟進來一次，再選要做什麼：
 
-線上使用：https://jiangjie-yi.github.io/PdfConverter/ （檔案仍只在你的電腦上處理）
+- **轉成 PDF**：圖片、Word（.docx）、TXT、PDF 合併成一個，或各自輸出、每頁拆開；可旋轉、選頁碼、調整順序
+- **PDF 轉成其他格式**：JPG、PNG、WebP、Word（.docx）、TXT
+- **壓縮**：檔案或整個資料夾打包成 ZIP 或 7z，可加密碼（RAR 是商業格式，只能解開）
+- **解壓縮**：ZIP、RAR、7z、tar、gz 等，有密碼也可以；解出的檔案能直接預覽或放回清單繼續處理
+- **右邊預覽**：PDF、圖片、Word、TXT
+- **編輯 Word、Excel**：點 .docx 直接改字，點 .xlsx 改儲存格數字、文字或公式；格式、圖片、表格原樣保留，存成新檔下載
 
-離線使用：下載 `PDF轉換工具.html`，雙擊開啟。
+線上使用：https://jiangjie-yi.github.io/filekit/
+
+離線使用：下載 `FileKit.html`，雙擊開啟。
 
 開發：
 
 ```
 npm install
-npm run build   # 產生 PDF轉換工具.html
-npm test        # 用本機 Chrome 實際轉檔測試
+npm run build   # 產生 FileKit.html
+npm test        # 用本機 Chrome 實際操作並檢查結果
 npm start       # http://localhost:5188
 ```
 
-授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權，見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 為 LGPL，RAR 解壓縮另有 unRAR 限制），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ## 參與貢獻
 
-歡迎開 Issue 回報轉不好的檔案，或送 Pull Request。修改後請跑 `npm run build` 與 `npm test`，確認全部通過，並一併提交重新建置的 `PDF轉換工具.html`。
+歡迎開 Issue 回報處理不好的檔案，或送 Pull Request。修改後請跑 `npm run build` 與 `npm test`，確認全部通過，並一併提交重新建置的 `FileKit.html`。

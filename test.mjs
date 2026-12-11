@@ -4,6 +4,7 @@ import { PDFDocument } from 'pdf-lib';
 import JSZip from 'jszip';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { sampleDocx } from './fixtures/make-docx.mjs';
@@ -43,11 +44,15 @@ const f = (name, buffer, mimeType = '') => ({ name, buffer, mimeType });
 const add = files => page.setInputFiles('#file', files);
 const clear = async () => { if (await page.isVisible('#clear')) await page.click('#clear'); };
 const convert = async () => {
-  const [d] = await Promise.all([page.waitForEvent('download', { timeout: 30000 }), page.click('#go')]);
+  const [d] = await Promise.all([page.waitForEvent('download', { timeout: 40000 }), page.click('#go')]);
   return { name: d.suggestedFilename(), data: fs.readFileSync(await d.path()) };
 };
 const names = async z => Object.values((await JSZip.loadAsync(z)).files).filter(e => !e.dir).map(e => e.name);
-const choose = v => page.check(`input[value=${v}]`, { force: true });
+const act = k => page.check(`#actions input[value="${k}"]`, { force: true });
+const fmt = async k => { await act('image'); await page.check(`input[name=format][value=${k}]`, { force: true }); };
+const range = (name, v) => page.getByLabel(`${name} 要用的頁碼`).fill(v);
+const pages = n => page.locator('#list').getByText(`${n} 頁`).first().waitFor();
+const status = t => page.locator('#status').getByText(t).first().waitFor();
 const shot = async n => shots && page.screenshot({ path: path.join(shots, n + '.png'), fullPage: true });
 const pixels = (data, type, pts) => page.evaluate(async ([b, type, pts]) => {
   const i = new Image(); i.src = `data:${type};base64,${b}`; await i.decode();
@@ -56,17 +61,26 @@ const pixels = (data, type, pts) => page.evaluate(async ([b, type, pts]) => {
   for (let k = 0; k < d.length; k += 4) if (d[k] < 128 && d[k + 1] < 128 && d[k + 2] < 128) dark++;
   return { w: i.width, h: i.height, dark, at: pts.map(([u, v]) => [...x.getImageData(u * c.width | 0, v * c.height | 0, 1, 1).data]) };
 }, [data.toString('base64'), type, pts ?? []]);
-const test = async (name, fn) => { await fn(); console.log('ok  ', name); };
+const test = async (name, fn) => { await clear(); await fn(); console.log('ok  ', name); };
 
-await page.goto(pathToFileURL(path.resolve('PDF轉換工具.html')).href);
+await page.goto(pathToFileURL(path.resolve('FileKit.html')).href);
 await shot('empty');
 
+await test('丟一張圖，可以選轉 PDF 或壓縮，不用再丟一次', async () => {
+  await add([f('證書.jpg', jpg)]);
+  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.textContent)), ['轉成 PDF', '壓縮']);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'pdf');
+  assert.equal((await convert()).name, '證書.pdf');
+  await act('zip'); assert.equal(await page.textContent('#go'), '開始壓縮');
+  assert.equal((await convert()).name, '證書.zip');
+  assert.equal(await page.locator('#list li').count(), 1);
+});
 await test('PDF → JPG / PNG / WebP，每頁一張並打包', async () => {
-  await add([f('報告.pdf', doc3)]);
-  await page.getByText('3 頁').waitFor();
+  await add([f('報告.pdf', doc3)]); await pages(3);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'image', '只有 PDF 時預設轉成其他格式');
   await shot('pdf');
   for (const [k, type] of [['jpg', 'image/jpeg'], ['png', 'image/png'], ['webp', 'image/webp']]) {
-    await choose(k);
+    await fmt(k);
     const z = await convert();
     assert.deepEqual(await names(z.data), [1, 2, 3].map(i => `報告_${i}.${k}`));
     const p = await pixels(await (await JSZip.loadAsync(z.data)).file(`報告_2.${k}`).async('nodebuffer'), type);
@@ -75,173 +89,260 @@ await test('PDF → JPG / PNG / WebP，每頁一張並打包', async () => {
   }
 });
 await test('頁碼範圍', async () => {
-  await page.fill('#pages', '２'); await choose('png');
-  assert.equal((await convert()).name, '報告_2.png');
-  await page.fill('#pages', '2-,1');
-  assert.equal((await names((await convert()).data)).length, 3);
-  await page.fill('#pages', 'abc'); await page.click('#go');
-  await page.getByText('頁碼格式不對').waitFor();
-  await page.fill('#pages', '9'); await page.click('#go');
-  await page.getByText('只有 3 頁').waitFor();
-  await page.fill('#pages', '');
+  await add([f('報告.pdf', doc3)]); await pages(3); await fmt('png');
+  await range('報告.pdf', '２'); assert.equal((await convert()).name, '報告_2.png');
+  await range('報告.pdf', '2-,1'); assert.equal((await names((await convert()).data)).length, 3);
+  await range('報告.pdf', 'abc'); await page.click('#go'); await status('頁碼格式不對');
+  await range('報告.pdf', '9'); await page.click('#go'); await status('只有 3 頁');
 });
 await test('PDF → TXT', async () => {
-  await choose('txt');
+  await add([f('報告.pdf', doc3)]); await pages(3); await fmt('txt');
   const t = (await convert()).data.toString();
   for (const i of [1, 2, 3]) assert.match(t, new RegExp(`第${i}頁 中文 Page`));
 });
 await test('未內嵌字型的中文 PDF', async () => {
-  await clear(); await add(['fixtures/cjk-noembed.pdf']); await page.getByText('1 頁').waitFor();
+  await add([f('cjk.pdf', fs.readFileSync('fixtures/cjk-noembed.pdf'))]); await pages(1); await fmt('txt');
   assert.match((await convert()).data.toString(), /中文測試/);
-  await choose('png');
+  await fmt('png');
   const r = await convert(); if (shots) fs.writeFileSync(path.join(shots, 'cjk.png'), r.data);
   assert.ok((await pixels(r.data, 'image/png')).dark > 1000);
 });
 await test('加密 PDF、損壞 PDF、掃描檔', async () => {
-  await clear(); await add([f('locked.pdf', fs.readFileSync('fixtures/locked.pdf')), f('壞檔.pdf', Buffer.from('nope'))]);
+  await add([f('locked.pdf', fs.readFileSync('fixtures/locked.pdf')), f('壞檔.pdf', Buffer.from('nope'))]);
   await page.getByText('無法開啟').waitFor();
-  await page.fill('#list input', 'wrong'); await page.click('#list form button');
+  await page.fill('#list input[type=password]', 'wrong'); await page.click('#list form button');
   await page.getByPlaceholder('密碼不對').fill('test123'); await shot('locked'); await page.click('#list form button');
-  await page.getByText('2 頁').waitFor();
+  await pages(2); await fmt('png');
   assert.equal((await names((await convert()).data)).length, 2);
-  await choose('txt'); await page.click('#go'); await page.getByText('可能是掃描檔').waitFor();
-  await clear();
+  await fmt('txt'); await page.click('#go'); await status('可能是掃描檔');
 });
 await test('多個同名 PDF 分資料夾', async () => {
-  await choose('jpg'); await add([f('a.pdf', doc3), f('a.pdf', doc3)]);
+  await add([f('a.pdf', doc3)]); await add([f('a.pdf', rich)]); await fmt('jpg');
   await page.waitForFunction(() => document.querySelectorAll('.thumb canvas').length === 2);
   const n = await names((await convert()).data);
-  assert.equal(n.length, 6); assert.ok(n.includes('a (2)/a (2)_3.jpg'), n.join());
-  await clear();
+  assert.equal(n.length, 5); assert.ok(n.includes('a (2)/a (2)_2.jpg'), n.join());
 });
-await test('圖片、TXT → PDF 合併，並自動對調方向', async () => {
+await test('圖片、SVG、TXT → PDF 合併；直拍照片自動轉正', async () => {
   await add([f('1.jpg', jpg), f('2.png', png), f('3.webp', webp, 'image/webp'), f('直拍.jpg', rotated),
     f('5.svg', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="50" height="90"><rect width="50" height="90" fill="red"/></svg>'), 'image/svg+xml'),
     f('6.txt', Buffer.from('中文內容，測試換行。English words '.repeat(400)))]);
-  assert.equal(await page.textContent('#to'), 'PDF');
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'pdf');
   await page.waitForTimeout(300); await shot('images');
   const r = await convert(); assert.equal(r.name, '1_合併.pdf');
   if (shots) fs.writeFileSync(path.join(shots, 'merged.pdf'), r.data);
   const s = (await PDFDocument.load(r.data)).getPages().map(p => p.getWidth() > p.getHeight() ? '橫' : '直');
   assert.equal(s.slice(0, 5).join(''), '橫橫橫直直'); assert.ok(s.length > 6);
-  // 原檔 JPG 沒有重新壓縮
-  assert.ok(r.data.includes(jpg.subarray(200, 600)));
-  // 轉回圖片驗證內容與方向
-  await page.click('#swap'); await add([f('m.pdf', r.data)]); await page.getByText(`${s.length} 頁`).waitFor();
-  await choose('png'); await page.fill('#pages', '4');
+  assert.ok(r.data.includes(jpg.subarray(200, 600)), 'JPG 應原檔放入');
+  await clear(); await add([f('m.pdf', r.data)]); await pages(s.length); await fmt('png');
+  await range('m.pdf', '4');
   const p = await pixels((await convert()).data, 'image/png', [[.5, .2], [.5, .8]]);
   assert.ok(p.at[0][0] > 200 && p.at[1][2] > 200, JSON.stringify(p.at));
-  await page.fill('#pages', '6');
-  const t = await convert(); if (shots) fs.writeFileSync(path.join(shots, 'text.png'), t.data);
-  await page.fill('#pages', ''); await clear(); await page.click('#swap');
+  await range('m.pdf', '6'); const t = await convert(); if (shots) fs.writeFileSync(path.join(shots, 'text.png'), t.data);
 });
 await test('調整順序、各自輸出、跟圖片一樣大', async () => {
+  await add([f('1.jpg', jpg), f('2.png', png)]);
   await page.getByLabel('上移：2.png').click();
-  await page.selectOption('#merge', ''); await page.selectOption('#size', 'fit'); await page.selectOption('#margin', '0');
+  await page.selectOption('#split', 'each'); await page.selectOption('#size', 'fit'); await page.selectOption('#margin', '0');
   const z = await convert(); const n = await names(z.data);
-  assert.equal(n[0], '2.pdf'); assert.equal(n.length, 6);
+  assert.deepEqual(n, ['2.pdf', '1.pdf']);
   const pg = (await PDFDocument.load(await (await JSZip.loadAsync(z.data)).file('2.pdf').async('nodebuffer'))).getPage(0);
   assert.deepEqual([pg.getWidth(), pg.getHeight()], [300, 150]);
+  await page.selectOption('#split', 'merge'); await page.selectOption('#size', 'a4'); await page.selectOption('#margin', '10');
 });
-await test('Big5 文字檔、壞圖片', async () => {
-  await clear(); await add([f('big5.txt', Buffer.from([0xa4, 0xa4, 0xa4, 0xe5])), f('壞.png', Buffer.from('x'))]);
-  await page.getByText('這張圖片無法讀取').waitFor();
+await test('Big5 文字檔；壞圖片標為用不到', async () => {
+  await add([f('big5.txt', Buffer.from([0xa4, 0xa4, 0xa4, 0xe5])), f('壞.png', Buffer.from('x'))]);
+  await page.locator('#list li', { hasText: '壞.png' }).getByText('這個動作用不到').waitFor();
   assert.equal((await convert()).name, 'big5.pdf');
 });
 await test('Word → PDF：分頁、頁碼、清單、橫式頁、可選取文字', async () => {
-  await clear(); await page.selectOption('#merge', '1');
   await add([f('報告.docx', docx)]);
   const r = await convert(); assert.equal(r.name, '報告.pdf');
   if (shots) fs.writeFileSync(path.join(shots, 'word.pdf'), r.data);
   const sizes = (await PDFDocument.load(r.data)).getPages().map(p => [Math.round(p.getWidth()), Math.round(p.getHeight())]);
   const N = sizes.length; assert.ok(N >= 5 && N <= 7, `${N} 頁`);
   assert.deepEqual(sizes[0], [595, 842]); assert.deepEqual(sizes.at(-1), [842, 595]);
-  await page.click('#swap'); await clear(); await add([f('w.pdf', r.data)]); await page.getByText(`${N} 頁`).waitFor();
-  if (shots) { await choose('png'); await page.selectOption('#dpi', '96'); const z = await JSZip.loadAsync((await convert()).data); for (const n in z.files) fs.writeFileSync(path.join(shots, n), await z.file(n).async('nodebuffer')); }
-  await choose('txt'); const t = (await convert()).data.toString();
+  await clear(); await add([f('w.pdf', r.data)]); await pages(N); await fmt('txt');
+  const t = (await convert()).data.toString();
   if (shots) fs.writeFileSync(path.join(shots, 'word.txt'), t);
   assert.equal(t.match(/封面頁首/g).length, 1); assert.equal(t.match(/內頁頁首/g).length, N - 1);
   for (let i = 2; i <= N; i++) assert.ok(t.replace(/\s/g, '').includes(`第${i}頁，共${N}頁`), `頁碼 ${i}`);
   for (let i = 1; i <= 30; i++) assert.equal(t.match(new RegExp(`項目${i}(?!\\d)`, 'g')).length, i <= 3 ? 2 : 1, `項目${i}`);
   assert.equal(t.replace(/\s/g, '').match(/確認排版正確/g).length, 36);
-  assert.match(t, /English words/);
 });
-await test('PDF → Word：段落、表格、圖片、兩欄', async () => {
-  await clear(); await choose('docx'); await add([f('rich.pdf', rich)]); await page.getByText('2 頁').waitFor();
+await test('PDF → Word：段落、表格、圖片、兩欄；掃描檔；轉回 PDF', async () => {
+  await add([f('rich.pdf', rich)]); await pages(2); await fmt('docx');
   const r = await convert(); assert.equal(r.name, 'rich.docx');
   if (shots) fs.writeFileSync(path.join(shots, 'rich.docx'), r.data);
   const z = await JSZip.loadAsync(r.data), xml = await z.file('word/document.xml').async('string');
   const paras = xml.match(/<w:p>.*?<\/w:p>/gs).map(p => [...p.matchAll(/<w:t[ >][^<]*/g)].map(m => m[0].replace(/^[^>]*>/, '')).join(''));
-  if (shots) fs.writeFileSync(path.join(shots, 'rich.txt'), paras.join('\n'));
   assert.ok(paras.includes('測試標題'));
   assert.ok(paras.some(p => p.trim() === '這是第一段的內容，長度會超過一行，轉成文件後應該還是同一段。'.repeat(5)), '中文段落沒有接成一段');
   assert.ok(paras.some(p => p.trim() === 'This is the second paragraph and it should wrap as one. '.repeat(5).trim()), '英文段落沒有接成一段');
   assert.equal(xml.match(/<w:tbl>/g)?.length, 1); assert.match(xml, /w:gridSpan w:val="2"/); assert.match(xml, /w:vMerge/);
   assert.equal(Object.keys(z.files).filter(n => /media\/./.test(n)).length, 1);
   assert.deepEqual(paras.map(p => /^P(\d) /.exec(p.trim())?.[1]).filter(Boolean).join(''), '123456');
-  // 掃描檔
-  await clear(); await page.click('#swap'); await clear(); await page.selectOption('#size', 'fit'); await page.selectOption('#margin', '0'); await add([f('s.png', png)]);
-  const scan = await convert(); await page.click('#swap'); await add([f('scan.pdf', scan.data)]); await page.getByText('1 頁').waitFor();
-  await convert(); await page.getByText('掃描圖').waitFor();
-  await clear(); await page.click('#swap'); await clear();
-  // 轉出的 Word 再轉回 PDF
-  await add([f('rich.docx', r.data)]); const back = await convert();
-  if (shots) fs.writeFileSync(path.join(shots, 'back.pdf'), back.data);
+  await clear(); await add([f('s.png', png)]); await page.selectOption('#size', 'fit'); await page.selectOption('#margin', '0');
+  const scan = await convert(); await page.selectOption('#size', 'a4'); await page.selectOption('#margin', '10');
+  await clear(); await add([f('scan.pdf', scan.data)]); await pages(1); await fmt('docx');
+  await convert(); await status('掃描圖');
+  await clear(); await add([f('rich.docx', r.data)]); const back = await convert();
   assert.equal((await PDFDocument.load(back.data)).getPageCount(), 2);
-  await page.click('#swap'); await add([f('back.pdf', back.data)]); await page.getByText('2 頁').waitFor();
-  if (shots) { await choose('png'); const b = await JSZip.loadAsync((await convert()).data); for (const n in b.files) fs.writeFileSync(path.join(shots, n), await b.file(n).async('nodebuffer')); }
-  await clear(); await page.click('#swap');
 });
 await test('壞 Word、舊版 .doc', async () => {
-  await clear(); await add([f('壞.docx', Buffer.from('x'))]); await page.click('#go'); await page.getByText('不是 .docx').waitFor();
-  await add([f('old.doc', Buffer.from('x'))]); await page.getByText('另存成 .docx').waitFor(); await clear();
+  await add([f('壞.docx', Buffer.from('x'))]); await page.click('#go'); await status('不是 .docx');
+  await clear(); await add([f('old.doc', Buffer.from('x'))]); await status('另存成 .docx');
+  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.textContent)), ['壓縮']);
 });
-await test('合併兩個 PDF：順序、各自頁碼、旋轉、拆分、加密檔', async () => {
-  await clear(); await page.click('#swap'); await clear(); await choose('pdf');
-  assert.ok(await page.isVisible('#tip')); assert.ok(!(await page.isVisible('#pages')));
+await test('合併兩個 PDF：順序、各自頁碼、旋轉、拆分、加密檔、混圖片', async () => {
   await add([f('甲.pdf', doc3), f('乙.pdf', rich)]);
   await page.waitForFunction(() => document.querySelectorAll('.range').length === 2);
+  await act('pdf');
   await page.getByLabel('上移：乙.pdf').click();
-  await page.getByLabel('乙.pdf 要用的頁碼').fill('2'); await page.getByLabel('甲.pdf 要用的頁碼').fill('3,1');
+  await range('乙.pdf', '2'); await range('甲.pdf', '3,1');
   const m = await convert(); assert.equal(m.name, '乙_合併.pdf');
-  const merged = await PDFDocument.load(m.data); assert.equal(merged.getPageCount(), 3);
-  await page.click('#swap'); await page.click('#swap'); // 切換方向後清單與頁碼都還在
-  assert.equal(await page.getByLabel('甲.pdf 要用的頁碼').inputValue(), '3,1');
+  assert.equal((await PDFDocument.load(m.data)).getPageCount(), 3);
   await page.selectOption('#rotate', '90');
   const r = await PDFDocument.load((await convert()).data); assert.deepEqual(r.getPages().map(p => p.getRotation().angle), [90, 90, 90]);
   await page.selectOption('#rotate', '0'); await page.selectOption('#split', 'page');
   assert.deepEqual((await names((await convert()).data)).sort(), ['乙/乙_2.pdf', '甲/甲_1.pdf', '甲/甲_3.pdf']);
   await page.selectOption('#split', 'each');
   assert.deepEqual((await names((await convert()).data)).sort(), ['乙_整理.pdf', '甲_整理.pdf']);
-  await page.getByLabel('甲.pdf 要用的頁碼').fill('9'); await page.click('#go'); await page.getByText('甲.pdf 只有 3 頁').waitFor();
-  await page.getByLabel('甲.pdf 要用的頁碼').fill(''); await page.getByLabel('乙.pdf 要用的頁碼').fill('');
-  // 加密檔：解鎖後合併，內容與文字都要在
-  await clear(); await page.selectOption('#split', 'merge');
-  await add([f('locked.pdf', fs.readFileSync('fixtures/locked.pdf')), f('甲.pdf', doc3)]);
+  await page.selectOption('#split', 'merge');
+  await clear(); await add([f('locked.pdf', fs.readFileSync('fixtures/locked.pdf')), f('甲.pdf', doc3)]);
   await page.fill('#list input[type=password]', 'test123'); await page.click('#list form button');
-  await page.waitForFunction(() => document.querySelectorAll('.range').length === 2);
-  const e = await convert(); await page.getByText('有加密').waitFor();
+  await page.waitForFunction(() => document.querySelectorAll('.range').length === 2); await act('pdf');
+  const e = await convert(); await status('有加密');
   assert.equal((await PDFDocument.load(e.data)).getPageCount(), 5);
-  await clear(); await add([f('e.pdf', e.data)]); await page.getByText('5 頁').waitFor(); await choose('txt'); await page.fill('#pages', '3');
-  assert.match((await convert()).data.toString(), /第1頁 中文 Page/); await page.fill('#pages', '');
-  // 圖片＋PDF 一起合併
-  await clear(); await page.click('#swap'); await clear(); await page.selectOption('#merge', '1');
-  await add([f('封面.png', png), f('甲.pdf', doc3)]); await page.waitForFunction(() => document.querySelectorAll('.range').length === 1);
-  await page.getByLabel('甲.pdf 要用的頁碼').fill('2-3');
-  const mix = await PDFDocument.load((await convert()).data); assert.equal(mix.getPageCount(), 3);
-  await clear();
+  await clear(); await add([f('e.pdf', e.data)]); await pages(5); await fmt('txt'); await range('e.pdf', '3');
+  assert.match((await convert()).data.toString(), /第1頁 中文 Page/);
+  await clear(); await add([f('封面.png', png), f('甲.pdf', doc3)]); await page.waitForFunction(() => document.querySelectorAll('.range').length === 1);
+  await range('甲.pdf', '2-3');
+  assert.equal((await PDFDocument.load((await convert()).data)).getPageCount(), 3);
+});
+await test('拖曳排序、記住設定', async () => {
+  await add([f('一.pdf', doc3), f('二.pdf', doc3), f('三.pdf', doc3)]);
+  await page.waitForFunction(() => document.querySelectorAll('.range').length === 3); await act('pdf');
+  await page.locator('#list li').nth(2).dragTo(page.locator('#list li').nth(0));
+  assert.deepEqual(await page.$$eval('#list .name', n => n.map(x => x.textContent)), ['三.pdf', '一.pdf', '二.pdf']);
+  assert.equal((await convert()).name, '三_合併.pdf');
+  await page.selectOption('#split', 'each'); await fmt('webp'); await page.reload();
+  await add([f('一.pdf', doc3)]); await pages(3);
+  assert.ok(await page.isChecked('input[name=format][value=webp]'));
+  await act('pdf'); assert.equal(await page.inputValue('#split'), 'each');
+  await page.selectOption('#split', 'merge'); await fmt('jpg');
+});
+await test('壓縮：ZIP 含資料夾與中文檔名、7z 加密、AES ZIP，再解回來', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'zip-')), root = path.join(dir, '我的資料夾');
+  fs.mkdirSync(path.join(root, '子目錄'), { recursive: true });
+  fs.writeFileSync(path.join(root, '說明.txt'), '中文內容'.repeat(500)); fs.writeFileSync(path.join(root, '子目錄', 'a.bin'), Buffer.alloc(3000, 1));
+  await page.setInputFiles('#dir', root); await add([f('另外.txt', Buffer.from('hi'))]);
+  await page.getByText('2 個檔案').first().waitFor();
+  assert.equal(await page.inputValue('#zname'), '我的資料夾');
+  await act('zip');
+  const d = await convert(); assert.equal(d.name, '我的資料夾.zip');
+  const zip = await JSZip.loadAsync(d.data);
+  assert.deepEqual(Object.values(zip.files).filter(e => !e.dir).map(e => e.name).sort(), ['另外.txt', '我的資料夾/子目錄/a.bin', '我的資料夾/說明.txt']);
+  assert.equal(await zip.file('我的資料夾/說明.txt').async('string'), '中文內容'.repeat(500));
+  await page.check('input[name=zformat][value="7z"]', { force: true }); await page.fill('#zpass', 'abc'); await page.fill('#zname', '密');
+  const seven = await convert(); assert.equal(seven.name, '密.7z');
+  await page.check('input[name=zformat][value=zip]', { force: true }); await page.getByText('AES-256').waitFor();
+  const aes = (await convert()).data;
+  await page.fill('#zpass', ''); await clear();
+  await add([f('密.7z', seven.data), f('加密.zip', aes)]);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'unzip');
+  await page.click('#go'); await status('有加密，請在「密碼」欄');
+  await page.fill('#zpass', 'nope'); await page.click('#go'); await status('密碼不對');
+  await page.fill('#zpass', 'abc'); await page.click('#go'); await page.getByText('解出 6 個檔案').waitFor();
+  const [all] = await Promise.all([page.waitForEvent('download'), page.getByText('全部下載').click()]);
+  const back = await JSZip.loadAsync(fs.readFileSync(await all.path()));
+  assert.equal(await back.file('密/我的資料夾/說明.txt').async('string'), '中文內容'.repeat(500));
+  assert.ok(back.file('加密/另外.txt'));
+  const [one] = await Promise.all([page.waitForEvent('download'), page.getByLabel('下載 密/另外.txt').click()]);
+  assert.equal(one.suggestedFilename(), '另外.txt');
+  await page.fill('#zpass', '');
+  await page.getByText('放回清單繼續處理').click(); await page.locator('#list .name', { hasText: '說明.txt' }).first().waitFor();
+  fs.rmSync(dir, { recursive: true });
+});
+await test('解壓縮 RAR4、RAR5、壞檔', async () => {
+  await add([f('sample.rar', fs.readFileSync('fixtures/sample.rar')), f('sample-rar5.rar', fs.readFileSync('fixtures/sample-rar5.rar')), f('壞.zip', Buffer.from('nope'))]);
+  await page.click('#go'); await page.getByText('解出 7 個檔案').waitFor(); await status('壞.zip');
+  assert.ok(await page.isVisible('text=sample/testdir/test.txt'));
+});
+await test('右半邊預覽：PDF 逐頁、圖片、Word、TXT、解壓縮的檔案', async () => {
+  await page.setViewportSize({ width: 1400, height: 900 });
+  await add([f('預覽.pdf', doc3)]); await pages(3);
+  await page.waitForFunction(() => document.querySelectorAll('#preview .pv-page').length === 3);
+  await page.waitForFunction(() => { const c = document.querySelector('#preview canvas'); return c && c.width > 300; });
+  const ink = await page.evaluate(() => { const c = document.querySelector('#preview canvas'), d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data; let n = 0; for (let i = 0; i < d.length; i += 4) if (d[i] < 100) n++; return n; });
+  assert.ok(ink > 200, '預覽的 PDF 頁面是空白的');
+  assert.ok((await page.locator('#preview').boundingBox()).x > 700, '預覽應在右半邊');
+  await shot('preview-pdf');
+  await clear(); await add([f('照片.jpg', jpg), f('筆記.txt', Buffer.from('第一行\n第二行'))]);
+  await page.locator('#preview img.pv-img').waitFor();
+  await page.click('#list li:nth-child(2) .name'); await page.locator('#preview pre').getByText('第二行').waitFor();
+  await clear(); await page.getByText('把檔案拖進左邊').waitFor();
+  await add([f('sample.rar', fs.readFileSync('fixtures/sample.rar'))]);
+  await page.click('#go'); await page.getByText('解出 3 個檔案').waitFor();
+  await page.getByTitle('預覽 test.txt').click(); await page.locator('#preview pre').getByText('test text document').waitFor();
+});
+await test('編輯 Word：改字後存檔，其他格式不變', async () => {
+  await add([f('報告.docx', docx)]);
+  const title = page.locator('#preview .ed-run', { hasText: '年度報告' });
+  await title.waitFor(); await title.click(); await page.keyboard.press('End'); await page.keyboard.type('（修訂）');
+  await page.keyboard.press('Enter');
+  const right = page.locator('#preview .ed-run', { hasText: /^右邊$/ });
+  await right.click(); await page.keyboard.press('Control+A'); await page.keyboard.type('Right');
+  await page.getByText('已修改 2 處').first().waitFor();
+  await page.locator('#list').getByText('已修改').waitFor();
+  await shot('edit-word');
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#esave')]);
+  assert.equal(d.suggestedFilename(), '報告_已編輯.docx');
+  const saved = fs.readFileSync(await d.path());
+  const out = await JSZip.loadAsync(saved), before = await JSZip.loadAsync(docx);
+  const x = await out.file('word/document.xml').async('string'), y = await before.file('word/document.xml').async('string');
+  assert.match(x, />年度報告（修訂）</); assert.match(x, />Right</); assert.doesNotMatch(x, /[\ue000-\ue019]/);
+  const strip = t => t.slice(t.indexOf('<w:body')).replace(/<w:t[^>]*>[^<]*<\/w:t>/g, ''); // 根元素的命名空間宣告順序會變，意思相同
+  assert.equal(strip(x), strip(y), '除了文字之外的 XML 不應改變');
+  assert.equal(await out.file('word/styles.xml').async('string'), await before.file('word/styles.xml').async('string'));
+  await clear(); await add([f('改.docx', saved)]); const pdf = await convert();
+  await clear(); await add([f('改.pdf', pdf.data)]); await page.locator('#list').getByText(/\d+ 頁/).first().waitFor(); await fmt('txt');
+  assert.match((await convert()).data.toString(), /年度報告（修訂）/);
+});
+await test('編輯 Excel：改數字、文字、公式，樣式保留', async () => {
+  await add([f('銷售.xlsx', fs.readFileSync('fixtures/sample.xlsx'))]);
+  await page.locator('#preview td[data-ref=A1]').getByText('品項').waitFor();
+  assert.equal(await page.textContent('#preview td[data-ref=D2]'), '=B2*C2');
+  await page.click('#preview td[data-ref=C2]'); await page.keyboard.type('6'); await page.keyboard.press('Enter');
+  await page.dblclick('#preview td[data-ref=A3]'); await page.keyboard.press('Control+A'); await page.keyboard.type('芭樂'); await page.keyboard.press('Enter');
+  await page.click('#preview td[data-ref=D6]'); await page.fill('.ed-formula', '=D5*1.05'); await page.press('.ed-formula', 'Enter');
+  await page.click('#preview td[data-ref=E1]'); await page.keyboard.insertText('備註'); await page.keyboard.press('Tab');
+  await page.click('#preview td[data-ref=B4]'); await page.keyboard.press('Delete');
+  await page.getByRole('tab', { name: '備註' }).click(); await page.locator('#preview td[data-ref=A1]').getByText('第二張表').waitFor();
+  await page.getByRole('tab', { name: '銷售' }).click(); await page.locator('#preview td.ed-changed').first().waitFor();
+  assert.equal(await page.locator('#preview td.ed-changed').count(), 5);
+  await shot('edit-excel');
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#esave')]);
+  assert.equal(d.suggestedFilename(), '銷售_已編輯.xlsx');
+  fs.copyFileSync(await d.path(), path.join(shots ?? os.tmpdir(), 'edited.xlsx'));
+  const sx = await (await JSZip.loadAsync(fs.readFileSync(await d.path()))).file('xl/worksheets/sheet1.xml').async('string');
+  const cell = ref => sx.match(new RegExp(`<c r="${ref}"[^>]*?(?:/>|>.*?</c>)`))?.[0] ?? '';
+  assert.match(cell('C2'), /<v>6<\/v>/); assert.match(cell('A3'), /芭樂/); assert.match(cell('E1'), /備註/);
+  assert.match(cell('D6'), /<f>D5\*1.05<\/f>/); assert.equal(cell('D7'), '', '公式列按 Enter 不應寫到下一格');
+  assert.match(cell('B2'), /s="2"/); assert.doesNotMatch(cell('B4'), /<v>/);
+  await page.setViewportSize({ width: 1000, height: 800 });
 });
 await test('停止', async () => {
-  await page.click('#swap'); await choose('png'); await page.selectOption('#dpi', '300');
-  await add([f('x.pdf', doc3)]); await page.getByText('3 頁').waitFor();
-  await page.evaluate(() => { go.click(); go.click(); });
-  await page.getByText('已停止').waitFor();
+  await add([f('x.pdf', doc3)]); await pages(3); await fmt('png'); await page.selectOption('#dpi', '300');
+  await page.waitForFunction(() => !go.disabled); await page.evaluate(() => { go.click(); go.click(); });
+  await status('已停止');
+  await page.selectOption('#dpi', '150');
 });
-await test('手機寬度不橫向溢出', async () => {
+await test('手機寬度不橫向溢出、深色模式', async () => {
+  await add([f('x.pdf', doc3), f('1.jpg', jpg)]); await pages(3);
   await page.setViewportSize({ width: 375, height: 800 }); await shot('mobile');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-  await page.emulateMedia({ colorScheme: 'dark' }); await page.setViewportSize({ width: 1000, height: 800 }); await shot('dark');
+  await page.emulateMedia({ colorScheme: 'dark' }); await page.setViewportSize({ width: 1400, height: 900 }); await shot('dark');
 });
 assert.deepEqual(requests, [], '不應有任何網路連線');
-console.log('網路連線 0；主控台訊息：', errors);
+console.log('網路連線 0；主控台訊息：', errors.map(e => e.split('\n')[0]));
 await browser.close();

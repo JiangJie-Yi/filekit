@@ -13,13 +13,15 @@ const folder = (dir, re) => Object.fromEntries(fs.readdirSync(dir).filter(f => r
 
 const assets = {
   worker: await bundle(`${lib}/legacy/build/pdf.worker.mjs`),
+  archive: await bundle('src/archive-worker.js', { define: { 'import.meta.url': '"file:///7zz.js"' } }),
   cmaps: folder(`${lib}/cmaps`, /\.bcmap$/),
   fonts: folder(`${lib}/standard_fonts`, /\.(pfb|ttf)$/),
 };
 const safe = s => s.replace(/<\/script/gi, '<\\/script').replace(/<!--/g, '<\\!--');
 const html = fs.readFileSync('src/index.html', 'utf8')
   .replace('/*STYLE*/', () => fs.readFileSync('src/style.css', 'utf8'))
+  .replace('/*WASM*/', () => fs.readFileSync('node_modules/7z-wasm/7zz.wasm').toString('base64'))
   .replace('/*ASSETS*/', () => JSON.stringify(assets).replace(/</g, '\\u003c'));
 const app = safe(await bundle('src/app.js'));
-fs.writeFileSync('PDF轉換工具.html', html.replace('/*CODE*/', () => app));
-console.log('PDF轉換工具.html', (fs.statSync('PDF轉換工具.html').size / 1e6).toFixed(1), 'MB');
+fs.writeFileSync('FileKit.html', html.replace('/*CODE*/', () => app));
+console.log('FileKit.html', (fs.statSync('FileKit.html').size / 1e6).toFixed(1), 'MB');

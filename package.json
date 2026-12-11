@@ -1,5 +1,5 @@
 {
-  "name": "pdf-converter",
+  "name": "filekit",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,18 +8,20 @@
     "start": "node serve.mjs"
   },
   "devDependencies": {
+    "7z-wasm": "^1.2.0",
     "docx": "^9.16.2",
     "docx-preview": "^0.4.1",
     "esbuild": "^0.28.2",
     "jszip": "^3.10.2",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
-    "playwright-core": "^1.65.2"
+    "playwright-core": "^1.65.2",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "license": "MIT",
-  "description": "PDF 轉換工具：單一 HTML 離線使用，PDF 與圖片、Word、TXT 互轉，合併與整理 PDF",
+  "description": "檔案百寶箱 FileKit：單一 HTML 離線使用。PDF 與圖片、Word、TXT 互轉，合併整理 PDF，壓縮解壓縮 ZIP／7z／RAR，直接編輯 Word、Excel",
   "repository": {
     "type": "git",
-    "url": "https://github.com/JiangJie-Yi/PdfConverter.git"
+    "url": "https://github.com/JiangJie-Yi/filekit.git"
   }
 }
