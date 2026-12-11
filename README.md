@@ -10,6 +10,7 @@
 - **解壓縮**：ZIP、RAR、7z、tar、gz 等，有密碼也可以；解出的檔案能直接預覽或放回清單繼續處理
 - **右邊預覽**：PDF、圖片、Word、TXT
 - **編輯 Word、Excel**：點 .docx 直接改字，點 .xlsx 改儲存格數字、文字或公式；格式、圖片、表格原樣保留，存成新檔下載
+- **舊版 .doc、.xls**：可預覽、編輯、轉 PDF，或轉成新版 .docx、.xlsx（.doc 只讀出文字與表格）
 
 線上使用：https://jiangjie-yi.github.io/filekit/
 

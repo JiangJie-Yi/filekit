@@ -8,6 +8,7 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { sampleDocx } from './fixtures/make-docx.mjs';
+import { sampleDoc, sampleXls } from './fixtures/make-legacy.mjs';
 
 const shots = process.env.OUT;
 const browser = await chromium.launch({ channel: 'chrome' });
@@ -198,10 +199,34 @@ await test('PDF → Word：段落、表格、圖片、兩欄；掃描檔；轉�
   await clear(); await add([f('rich.docx', r.data)]); const back = await convert();
   assert.equal((await PDFDocument.load(back.data)).getPageCount(), 2);
 });
-await test('壞 Word、舊版 .doc', async () => {
+await test('壞 Word、壞的舊版 .doc', async () => {
   await add([f('壞.docx', Buffer.from('x'))]); await page.click('#go'); await status('不是 .docx');
-  await clear(); await add([f('old.doc', Buffer.from('x'))]); await status('另存成 .docx');
+  await clear(); await add([f('old.doc', Buffer.from('x'))]); await page.locator('#list .bad').getByText('不是 Word 檔').waitFor();
   assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.textContent)), ['壓縮']);
+});
+await test('舊版 .doc：預覽、轉 PDF、轉 .docx、壓縮保留原檔', async () => {
+  await add([f('舊文件.doc', sampleDoc())]);
+  await page.locator('#preview').getByText('江同學').waitFor();
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'pdf');
+  const pdf = await convert(); assert.equal(pdf.name, '舊文件.pdf');
+  await act('upgrade');
+  const d = await convert(); assert.equal(d.name, '舊文件.docx'); await status('只保留文字');
+  const x = await (await JSZip.loadAsync(d.data)).file('word/document.xml').async('string');
+  assert.match(x, /<w:tbl>/); assert.match(x, /頁碼 1 結束/); assert.match(x, /Hello Word 97/);
+  await act('zip'); assert.deepEqual(await names((await convert()).data), ['舊文件.doc']);
+  await clear(); await add([f('p.pdf', pdf.data)]); await pages(1); await fmt('txt');
+  assert.match((await convert()).data.toString(), /中文段落：舊版文件/);
+});
+await test('舊版 .xls：預設轉成 .xlsx、可直接編輯', async () => {
+  await add([f('舊表.xls', sampleXls())]);
+  await page.locator('#preview td[data-ref=D2]').getByText('120').waitFor();
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'upgrade');
+  const up = await convert(); assert.equal(up.name, '舊表.xlsx'); assert.ok((await JSZip.loadAsync(up.data)).file('xl/workbook.xml'));
+  await page.click('#preview td[data-ref=C2]'); await page.keyboard.type('5'); await page.keyboard.press('Enter');
+  const [e] = await Promise.all([page.waitForEvent('download'), page.click('#esave')]);
+  assert.equal(e.suggestedFilename(), '舊表_已編輯.xlsx');
+  const sx = await (await JSZip.loadAsync(fs.readFileSync(await e.path()))).file('xl/worksheets/sheet1.xml').async('string');
+  assert.match(sx, /<c r="C2"[^>]*>(?:<f>[^<]*<\/f>)?<v>5<\/v>/);
 });
 await test('合併兩個 PDF：順序、各自頁碼、旋轉、拆分、加密檔、混圖片', async () => {
   await add([f('甲.pdf', doc3), f('乙.pdf', rich)]);

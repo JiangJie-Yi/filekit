@@ -293,7 +293,7 @@ function header(it) {
   const save = el('button', { type: 'button', className: 'small strong', textContent: '儲存並下載', disabled: !it.dirty });
   save.id = 'esave';
   save.onclick = () => saveItem(it);
-  const status = el('span', { className: 'meta', id: 'estatus', textContent: it.dirty ? `已修改 ${it.edits.size} 處` : it.kind === 'word' ? '點文字直接修改；格式、圖片、表格會原樣保留' : '雙擊儲存格或直接打字修改，Enter 確認；公式以 = 開頭' });
+  const status = el('span', { className: 'meta', id: 'estatus', textContent: it.dirty ? `已修改 ${it.edits.size} 處` : it.legacy ? `舊版 ${it.kind === 'word' ? '.doc 只讀出文字與表格' : '.xls 部分格式可能遺失'}，可直接修改，存檔會存成 ${it.kind === 'word' ? '.docx' : '.xlsx'}` : it.kind === 'word' ? '點文字直接修改；格式、圖片、表格會原樣保留' : '雙擊儲存格或直接打字修改，Enter 確認；公式以 = 開頭' });
   return el('header', { className: 'ed-head' }, el('div', { className: 'info' }, el('div', { className: 'name', textContent: it.file.name }), status), save);
 }
 

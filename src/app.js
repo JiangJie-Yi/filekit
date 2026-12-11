@@ -8,6 +8,7 @@ import { wordBuilder } from './word-out.js';
 import { ARCHIVE, ARCHIVE_LIMIT, pack, unpack } from './archive.js';
 import { showPreview, clearPreview } from './preview.js';
 import { openEditor } from './edit.js';
+import { docToDocx, xlsToXlsx } from './legacy.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -17,7 +18,7 @@ const say = (text, bad) => { $('status').textContent = text; $('status').classNa
 
 const IMAGE = /\.(jpe?g|jfif|png|webp|gif|bmp|svg|avif)$/i;
 const kindOf = f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? 'pdf'
-  : IMAGE.test(f.name) ? 'image' : /\.docx$/i.test(f.name) ? 'word' : /\.xlsx$/i.test(f.name) ? 'excel'
+  : IMAGE.test(f.name) ? 'image' : /\.docx?$/i.test(f.name) ? 'word' : /\.xlsx?$/i.test(f.name) ? 'excel'
   : /\.txt$/i.test(f.name) ? 'text' : ARCHIVE.test(f.name) ? 'archive' : 'other';
 const LABEL = { pdf: 'PDF', word: 'Word', excel: 'Excel', text: 'TXT', archive: '壓縮檔', other: '檔案', folder: '資料夾' };
 
@@ -26,6 +27,7 @@ const ACTIONS = {
   pdf: { title: '轉成 PDF', desc: '圖片、Word、TXT、PDF 合併或轉成 PDF，也能拆頁、旋轉', fits: it => /pdf|image|word|text/.test(it.kind), go: '開始轉換' },
   image: { title: 'PDF 轉成其他格式', desc: '轉成 JPG、PNG、WebP、Word 或 TXT', fits: it => it.kind === 'pdf', go: '開始轉換' },
   zip: { title: '壓縮', desc: '打包成 ZIP 或 7z，可加密碼', fits: () => true, go: '開始壓縮' },
+  upgrade: { title: '轉成新版 Word／Excel', desc: '把舊版 .doc、.xls 存成 .docx、.xlsx', fits: it => !!it.legacy, go: '開始轉換' },
   unzip: { title: '解壓縮', desc: '解開 ZIP、RAR、7z 等壓縮檔', fits: it => it.kind === 'archive', go: '開始解壓縮' },
 };
 
@@ -34,7 +36,9 @@ let action = null, chosen = null; // chosen：使用者自己點選過的動作
 let format = 'jpg', zformat = 'zip';
 let running = false, stop = false, dragged = null, selected = null;
 
-const fitting = () => items.filter(it => !it.error && ACTIONS[action]?.fits(it));
+// 讀不懂的檔案不能轉檔，但還是可以壓縮
+const usable = (k, it) => (k === 'zip' || !it.error) && ACTIONS[k].fits(it);
+const fitting = () => action ? items.filter(it => usable(action, it)) : [];
 const usesPages = () => action === 'pdf' || action === 'image';
 const ordered = () => action === 'pdf';
 
@@ -49,6 +53,7 @@ function select(it) {
   const meta = [sizeText(it.size ?? it.file.size), it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`].filter(Boolean).join('，');
   if (it.kind === 'folder') return clearPreview(`資料夾「${it.name}」，${meta}，可以壓縮`);
   if (it.kind === 'archive') return clearPreview('壓縮檔要先解壓縮，解開後點檔名就能預覽');
+  if (it.legacy && (it.loading || it.error)) return clearPreview(it.error ?? '讀取舊版檔案中…');
   if (it.kind === 'pdf' && !it.doc) return clearPreview(it.error ?? (it.unlock ? '有密碼保護，請先在左邊解鎖' : '讀取中…'));
   if (it.kind === 'word' || it.kind === 'excel') {
     clearPreview('開啟中…');
@@ -66,13 +71,14 @@ function select(it) {
 /* ---------- 畫面 ---------- */
 
 function pickAction() {
-  const ok = Object.keys(ACTIONS).filter(k => items.some(it => !it.error && ACTIONS[k].fits(it)));
+  const ok = Object.keys(ACTIONS).filter(k => items.some(it => usable(k, it)));
   if (chosen && ok.includes(chosen)) action = chosen;
   else {
     // 沒選過就猜：全是壓縮檔→解開；全是 PDF→轉其他格式；其他→轉成 PDF；轉不了的→壓縮
     const kinds = new Set(items.filter(it => !it.error).map(it => it.kind));
     action = kinds.size && [...kinds].every(k => k === 'archive') ? 'unzip'
       : kinds.size && [...kinds].every(k => k === 'pdf') ? 'image'
+      : ok.includes('upgrade') && items.every(it => it.error || it.legacy && it.kind === 'excel') ? 'upgrade'
       : [...kinds].some(k => /image|word|text/.test(k)) ? 'pdf' : ok.includes('zip') ? 'zip' : null;
   }
   return ok;
@@ -84,7 +90,7 @@ function draw() {
   $('actions').replaceChildren(...ok.map(k => {
     const input = el('input', { type: 'radio', name: 'action', value: k, checked: k === action, disabled: running });
     input.onchange = () => { chosen = action = k; say(''); draw(); };
-    const n = items.filter(it => !it.error && ACTIONS[k].fits(it)).length;
+    const n = items.filter(it => usable(k, it)).length;
     return el('label', { className: 'action' }, input,
       el('span', { className: 'a-title', textContent: ACTIONS[k].title }),
       el('span', { className: 'a-desc', textContent: n < items.length ? `${ACTIONS[k].desc}（${n} 個檔案適用）` : ACTIONS[k].desc }));
@@ -129,16 +135,20 @@ function drawList() {
   $('drop').classList.toggle('empty', !items.length);
   $('hint').textContent = items.length ? '也可以把檔案拖進來' : '或把任何檔案、資料夾拖到這裡';
   const use = new Set(fitting());
+  const active = document.activeElement;
+  const typing = active?.closest?.('#list li') && /^(password|text)$/.test(active.type)
+    ? { item: active.closest('li').item, sel: active.type === 'password' ? 'input[type=password]' : '.range', at: active.selectionStart } : null;
   $('list').replaceChildren(...items.map((it, i) => {
     const info = el('div', { className: 'info' }, el('div', { className: 'name', textContent: it.name, title: it.name }));
-    const meta = el('div', { className: 'meta', textContent: [sizeText(it.size ?? it.file.size), it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`, it.dirty && '已修改', it.loading && !it.unlock && '讀取中…'].filter(Boolean).join('，') });
+    const meta = el('div', { className: 'meta', textContent: [sizeText(it.size ?? it.file.size), it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`, it.legacy && `舊版 ${it.kind === 'word' ? '.doc' : '.xls'}`, it.dirty && '已修改', it.loading && !it.unlock && '讀取中…'].filter(Boolean).join('，') });
     if (it.error) { meta.textContent = it.error; meta.classList.add('bad'); }
     else if (action && !use.has(it)) meta.textContent += '　・這個動作用不到';
     if (it.unlock) {
       const pw = el('input', { type: 'password', placeholder: it.wrong ? '密碼不對，再試一次' : '需要密碼才能開啟', autocomplete: 'off' });
+      pw.value = it.pw ?? ''; pw.oninput = () => { it.pw = pw.value; }; // 清單重畫時保留已輸入的密碼
       pw.setAttribute('aria-label', `${it.name} 的密碼`);
       const form = el('form', {}, pw, el('button', { textContent: '解鎖' }));
-      form.onsubmit = e => { e.preventDefault(); const u = it.unlock; it.unlock = null; u(pw.value); drawList(); };
+      form.onsubmit = e => { e.preventDefault(); const u = it.unlock; it.unlock = null; it.pw = ''; u(pw.value); drawList(); };
       info.append(form);
     } else info.append(meta);
     if (it.kind === 'pdf' && it.pages && usesPages()) {
@@ -175,6 +185,12 @@ function drawList() {
     li.append(el('div', { className: 'thumb' }, it.thumb ?? LABEL[it.kind] ?? ''), info, acts);
     return li;
   }));
+  // 重畫前正在輸入密碼或頁碼的話，把游標放回去
+  if (typing) {
+    const li = [...$('list').children].find(x => x.item === typing.item);
+    const box = li?.querySelector(typing.sel);
+    if (box) { box.focus(); box.setSelectionRange?.(typing.at, typing.at); }
+  }
   const size = fitting().reduce((n, it) => n + (it.size ?? it.file.size), 0);
   const tooBig = /zip|unzip/.test(action) && size > ARCHIVE_LIMIT;
   $('go').disabled = /zip|unzip/.test(action) && running || !running && (!fitting().length || fitting().some(it => it.loading) || tooBig);
@@ -205,12 +221,15 @@ function addEntries(entries) {
       continue;
     }
     if (items.some(x => x.file && x.name === file.name && x.file.size === file.size && x.file.lastModified === file.lastModified)) continue;
-    added.push({ file, name: file.name, kind: kindOf(file) });
+    const it = { file, name: file.name, kind: kindOf(file), size: file.size };
+    // 舊版 .doc、.xls：先轉成 .docx、.xlsx，之後就能預覽、編輯、轉 PDF
+    if (/\.(doc|xls)$/i.test(file.name)) Object.assign(it, { legacy: true, orig: file });
+    added.push(it);
   }
   added.push(...folders.values());
   for (const it of added) { items.push(it); load(it); }
-  const old = entries.some(e => /\.(doc|xls|ppt)$/i.test(e.file.name));
-  say(old ? '舊版 .doc、.xls 只能壓縮；要轉檔或編輯，請先另存成 .docx、.xlsx' : '');
+  const old = entries.some(e => /\.(ppt|pps)$/i.test(e.file.name));
+  say(old ? 'PowerPoint 檔目前只能壓縮' : '');
   draw();
   if (!items.includes(selected) && added[0]) select(added[0]);
 }
@@ -220,6 +239,16 @@ async function load(it) {
     it.url = URL.createObjectURL(it.file);
     it.thumb = el('img', { src: it.url, alt: '' });
     it.thumb.onerror = () => { it.kind = 'other'; it.thumb = null; draw(); };
+  }
+  if (it.legacy) {
+    it.loading = true;
+    try { it.file = await (it.kind === 'word' ? docToDocx : xlsToXlsx)(it.orig); }
+    catch (e) { console.warn(e); it.error = e.message; }
+    it.loading = false;
+    if (it.gone) return;
+    draw();
+    if (selected === it) select(it);
+    return;
   }
   if (it.kind !== 'pdf') return;
   it.loading = true;
@@ -357,9 +386,15 @@ async function toPdf(list, out, notes) {
   if (merged?.getPageCount()) await emit(merged, stem(list[0].name) + (list.length > 1 ? '_合併' : list[0].kind === 'pdf' ? '_整理' : ''));
 }
 
+async function upgrade(list, out, notes) {
+  const name = uniqueNamer();
+  for (const it of list) out.push([name(stem(it.file.name), it.kind === 'word' ? '.docx' : '.xlsx'), it.file]);
+  if (list.some(it => it.kind === 'word')) notes.push('舊版 Word 只保留文字、段落與表格，字型、圖片等格式不會帶過去');
+}
+
 async function zip(list, out, notes) {
   say('壓縮中…');
-  const entries = list.flatMap(it => it.kind === 'folder' ? it.files : [{ file: it.file, path: it.name }]);
+  const entries = list.flatMap(it => it.kind === 'folder' ? it.files : [{ file: it.orig ?? it.file, path: it.name }]);
   const name = ($('zname').value.trim() || '壓縮檔').replace(/[\\/:*?"<>|]/g, '_');
   const blob = await pack(entries, { format: zformat, level: +$('zlevel').value, password: $('zpass').value, name });
   out.push([`${name}.${zformat}`, blob]);
@@ -416,7 +451,7 @@ async function run() {
   try {
     if (action === 'unzip') await unzip(list);
     else {
-      await { image: fromPdf, pdf: toPdf, zip }[action](list, out, notes);
+      await { image: fromPdf, pdf: toPdf, zip, upgrade }[action](list, out, notes);
       if (stop) say('已停止，沒有存檔');
       else if (!out.length) say(['沒有產生檔案', ...notes].join('\n'), true);
       else {
@@ -426,7 +461,7 @@ async function run() {
           const z = new JSZip();
           for (const [n, b] of out) z.file(n, b, { compression: /\.txt$/.test(n) ? 'DEFLATE' : 'STORE' });
           blob = await z.generateAsync({ type: 'blob' });
-          saved = `${stem(list[0].name)}_${action === 'pdf' ? 'PDF' : FORMATS[format][0]}.zip`;
+          saved = `${stem(list[0].name)}_${action === 'pdf' ? 'PDF' : action === 'upgrade' ? '新版' : FORMATS[format][0]}.zip`;
         }
         save(blob, saved);
         say([`完成，已下載 ${saved}（${out.length > 1 ? `${out.length} 個檔案，` : ''}${sizeText(blob.size)}）`, ...notes].join('\n'));
