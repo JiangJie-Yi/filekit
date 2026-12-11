@@ -216,3 +216,8 @@ h2.cap { font-size: 14px; font-weight: 400; margin: 20px 0 8px; }
 }
 /* docx-preview 的「.eddocx span」預設字型會蓋到文字區塊：一律沿用外層 run 的字型 */
 .ed-word .ed-run { font-family: inherit; font-size: inherit; color: inherit; }
+/* Word 編輯時加寬：整頁不限 1360px，左欄縮窄，編輯區拿剩下的寬度 */
+main:has(#preview .ed-word) { max-width: none; }
+@media (min-width: 901px) {
+  .layout:has(#preview .ed-word) { grid-template-columns: clamp(260px, 24vw, 340px) minmax(0, 1fr); gap: 20px; }
+}

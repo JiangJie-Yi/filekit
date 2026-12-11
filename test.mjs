@@ -489,8 +489,9 @@ await test('Word 表格橫書不被當成直書，頁面等比縮放、縮放後
     await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(200);
     const v = await look();
     assert.equal(v.mode, 'horizontal-tb', 'lrTb 是橫書');
-    assert.ok(v.w <= v.room && v.w > v.room * 0.8 && !v.over, `頁面應縮到預覽寬：${JSON.stringify(v)}`);
-    assert.ok(v.ratio < 1, '頁面應整體縮小，不是被擠窄');
+    assert.ok(v.w <= v.room && !v.over, `頁面不應超出預覽寬：${JSON.stringify(v)}`);
+    if (width === 1400) assert.ok(v.ratio > 0.999, `Word 編輯時加寬，大螢幕應以原尺寸顯示：${JSON.stringify(v)}`);
+    else assert.ok(v.ratio < 1 && v.w > v.room * 0.8, `窄螢幕頁面應整體縮到預覽寬，不是被擠窄：${JSON.stringify(v)}`);
   }
   // 轉成 PDF 也是橫書：「項目2」要在同一行，不能拆成一字一行
   await page.setViewportSize({ width: 1000, height: 800 }); await act('pdf');
