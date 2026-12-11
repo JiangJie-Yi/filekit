@@ -13,7 +13,8 @@ import { sampleDoc, sampleXls } from './fixtures/make-legacy.mjs';
 
 const shots = process.env.OUT;
 const browser = await chromium.launch({ channel: 'chrome' });
-const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1000, height: 800 } });
+// 關掉過場動畫：版面還在滑動時按座標拖曳會抓偏
+const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1000, height: 800 }, reducedMotion: 'reduce' });
 const page = await ctx.newPage();
 const errors = [], requests = [];
 page.on('pageerror', e => errors.push(e.message));

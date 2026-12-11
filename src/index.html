@@ -19,12 +19,13 @@
   </header>
   <div class="layout">
     <div class="work">
-      <section id="drop" class="drop" aria-label="檔案">
+      <section id="drop" class="drop empty" aria-label="檔案"><!-- 一開始就是空的，避免程式載入後版面跳動 -->
         <ul id="list" class="list"></ul>
         <div class="pickbar">
+          <div class="hero" aria-hidden="true"><i class="h-shadow"></i><i class="h-tint"></i><i class="h-paper"></i><i class="h-front"></i><i class="h-line"></i><i class="h-spark"></i></div>
           <button id="add" class="add" type="button">選擇檔案</button>
           <button id="addDir" class="add" type="button">選擇資料夾</button>
-          <span id="hint" class="hint"></span>
+          <span id="hint" class="hint">或把任何檔案、資料夾拖到這裡</span>
           <button id="clear" type="button" class="plain clear">全部清除</button>
         </div>
         <input id="file" type="file" multiple hidden>
