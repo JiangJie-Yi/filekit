@@ -2,6 +2,7 @@
 import JSZip from 'jszip';
 import { renderAsync } from 'docx-preview';
 import * as XLSX from 'xlsx/xlsx.mjs';
+import { fixTextDirection } from './docx-fix.js';
 
 let $edit = null;
 const $ = () => $edit;
@@ -29,6 +30,7 @@ async function openWord(file) {
     const doc = await xml(zip, path), ts = [...doc.getElementsByTagNameNS(W, 't')];
     docs.push({ path, doc, ts });
     const copy = doc.cloneNode(true);
+    fixTextDirection(copy); // 只影響畫面，存檔用的是原本的 doc
     [...copy.getElementsByTagNameNS(W, 't')].forEach((t, i) => { t.textContent = tag(k, i) + t.textContent; });
     put(marked, path, copy);
   }

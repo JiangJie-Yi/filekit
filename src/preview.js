@@ -1,6 +1,7 @@
 // 右半邊的預覽：PDF 逐頁、圖片、Word、TXT。
 import { renderAsync } from 'docx-preview';
 import { openPdf, readText } from './convert.js';
+import { previewableDocx } from './docx-fix.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -75,7 +76,7 @@ export async function showPreview({ file, name, doc, meta }) {
     } else if (/\.docx$/i.test(name)) {
       const box = el('div', { className: 'pv-docx' }), style = el('div');
       body.append(style, box);
-      await renderAsync(file, box, style, { className: 'pvdocx', inWrapper: true, ignoreLastRenderedPageBreak: false, breakPages: true });
+      await renderAsync(await previewableDocx(file), box, style, { className: 'pvdocx', inWrapper: true, ignoreLastRenderedPageBreak: false, breakPages: true });
       if (my !== token) return;
       // 頁面縮到預覽區的寬度
       const fit = () => { const w = box.querySelector('section')?.offsetWidth; if (w) box.style.zoom = Math.min(1, (body.clientWidth - 24) / w); };

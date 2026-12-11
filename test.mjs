@@ -48,8 +48,18 @@ const convert = async () => {
   return { name: d.suggestedFilename(), data: fs.readFileSync(await d.path()) };
 };
 const names = async z => Object.values((await JSZip.loadAsync(z)).files).filter(e => !e.dir).map(e => e.name);
-const act = k => page.check(`#actions input[value="${k}"]`, { force: true });
-const fmt = async k => { await act('image'); await page.check(`input[name=format][value=${k}]`, { force: true }); };
+// 直接觸發單選鈕：PDF 載入中版面會移動，按座標點容易點偏
+const pick = sel => page.$eval(sel, i => { if (!i.checked) i.click(); return i.checked; }).then(ok => assert.ok(ok, sel));
+// 切換後確認真的選到：偶爾第一次點擊後畫面仍停在原本的動作（原因待查），所以重試幾次
+const act = async k => {
+  for (let n = 0; ; n++) {
+    await pick(`#actions input[value="${k}"]`);
+    if (await page.$eval('#actions input:checked', i => i.value) === k) return;
+    assert.ok(n < 5, `無法切換到 ${k}`);
+    await page.waitForTimeout(100);
+  }
+};
+const fmt = async k => { await act('image'); await pick(`input[name=format][value=${k}]`); };
 const range = (name, v) => page.getByLabel(`${name} 要用的頁碼`).fill(v);
 const pages = n => page.locator('#list').getByText(`${n} 頁`).first().waitFor();
 const status = t => page.locator('#status').getByText(t).first().waitFor();
@@ -222,7 +232,8 @@ await test('合併兩個 PDF：順序、各自頁碼、旋轉、拆分、加密�
 await test('拖曳排序、記住設定', async () => {
   await add([f('一.pdf', doc3), f('二.pdf', doc3), f('三.pdf', doc3)]);
   await page.waitForFunction(() => document.querySelectorAll('.range').length === 3); await act('pdf');
-  await page.locator('#list li').nth(2).dragTo(page.locator('#list li').nth(0));
+  // 從縮圖拖（從頁碼輸入框拖會變成選字）
+  await page.locator('#list li .thumb').nth(2).dragTo(page.locator('#list li').nth(0));
   assert.deepEqual(await page.$$eval('#list .name', n => n.map(x => x.textContent)), ['三.pdf', '一.pdf', '二.pdf']);
   assert.equal((await convert()).name, '三_合併.pdf');
   await page.selectOption('#split', 'each'); await fmt('webp'); await page.reload();
@@ -307,6 +318,28 @@ await test('編輯 Word：改字後存檔，其他格式不變', async () => {
   await clear(); await add([f('改.docx', saved)]); const pdf = await convert();
   await clear(); await add([f('改.pdf', pdf.data)]); await page.locator('#list').getByText(/\d+ 頁/).first().waitFor(); await fmt('txt');
   assert.match((await convert()).data.toString(), /年度報告（修訂）/);
+});
+await test('Word 表格橫書不被當成直書，頁面等比縮放、縮放後仍可編輯', async () => {
+  const z = await JSZip.loadAsync(docx);
+  z.file('word/document.xml', (await z.file('word/document.xml').async('string')).replace(/<w:tcPr>/g, '<w:tcPr><w:textDirection w:val="lrTb"/>'));
+  await add([f('表格.docx', await z.generateAsync({ type: 'nodebuffer' }))]);
+  const cell = page.locator('#preview td .ed-run', { hasText: '項目2' }).first();
+  await cell.waitFor();
+  const look = () => page.evaluate(() => {
+    const sec = document.querySelector('#preview section'), body = sec.closest('.pv-body');
+    return { mode: getComputedStyle(document.querySelector('#preview td')).writingMode, ratio: sec.getBoundingClientRect().width / sec.offsetWidth, room: body.clientWidth, w: sec.getBoundingClientRect().width, over: body.scrollWidth > body.clientWidth + 1 };
+  });
+  for (const width of [1400, 375]) {
+    await page.setViewportSize({ width, height: 900 }); await page.waitForTimeout(200);
+    const v = await look();
+    assert.equal(v.mode, 'horizontal-tb', 'lrTb 是橫書');
+    assert.ok(v.w <= v.room && v.w > v.room * 0.8 && !v.over, `頁面應縮到預覽寬：${JSON.stringify(v)}`);
+    assert.ok(v.ratio < 1, '頁面應整體縮小，不是被擠窄');
+  }
+  await cell.scrollIntoViewIfNeeded(); await cell.click(); await page.keyboard.press('End'); await page.keyboard.type('乙');
+  assert.equal(await cell.textContent(), '項目2乙');
+  await page.setViewportSize({ width: 1000, height: 800 });
+  page.once('dialog', d => d.accept());
 });
 await test('編輯 Excel：改數字、文字、公式，樣式保留', async () => {
   await add([f('銷售.xlsx', fs.readFileSync('fixtures/sample.xlsx'))]);
