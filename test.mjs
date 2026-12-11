@@ -1,6 +1,6 @@
 // 用電腦上的 Chrome 直接開 file://，實際轉檔並檢查下載結果。
 import { chromium } from 'playwright-core';
-import { PDFDocument } from 'pdf-lib';
+import { PDFDocument, degrees, rgb } from 'pdf-lib';
 import JSZip from 'jszip';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -31,6 +31,7 @@ const image = async (type, w = 400, h = 200) => Buffer.from((await maker.evaluat
   return c.toDataURL(type).split(',')[1];
 }, [type, w, h])), 'base64');
 const jpg = await image('image/jpeg'), png = await image('image/png'), webp = await image('image/webp');
+const bigJpg = await image('image/jpeg', 3000, 4000);
 const exif = Buffer.from('ffe1002245786966000049492a00080000000100120103000100000006000000' + '00000000', 'hex');
 const rotated = Buffer.concat([jpg.subarray(0, 2), exif, jpg.subarray(2)]);
 await maker.setContent(`<style>@page{size:A4;margin:20mm} body{font:12pt/1.6 'Microsoft JhengHei';margin:0} h1{text-align:center;font-size:24pt} td,th{border:1px solid #000;padding:4px} table{border-collapse:collapse;width:100%} p{text-indent:2em}</style>
@@ -152,10 +153,33 @@ await test('圖片、SVG、TXT → PDF 合併；直拍照片自動轉正', async
   assert.ok(p.at[0][0] > 200 && p.at[1][2] > 200, JSON.stringify(p.at));
   await range('m.pdf', '6'); const t = await convert(); if (shots) fs.writeFileSync(path.join(shots, 'text.png'), t.data);
 });
+await test('合併大小不一的圖片與 PDF：統一 A4、統一寬度，旋轉過的頁面也轉正', async () => {
+  // 小張的橫式 PDF（左半紅、右半藍），頁面又設了旋轉 90°；外加一張很大的圖片
+  const small = await PDFDocument.create(), pg = small.addPage([300, 200]);
+  pg.drawRectangle({ x: 0, y: 0, width: 150, height: 200, color: rgb(1, 0, 0) });
+  pg.drawRectangle({ x: 150, y: 0, width: 150, height: 200, color: rgb(0, 0, 1) });
+  pg.setRotation(degrees(90));
+  await add([f('小.pdf', Buffer.from(await small.save())), f('大.jpg', bigJpg), f('寬.png', png)]);
+  await page.locator('#list').getByText('1 頁').first().waitFor(); await act('pdf');
+  const sizes = async () => (await PDFDocument.load((await convert()).data)).getPages().map(p => [Math.round(p.getWidth()), Math.round(p.getHeight()), p.getRotation().angle]);
+  await page.selectOption('#size', 'a4');
+  assert.deepEqual(await sizes(), [[595, 842, 0], [595, 842, 0], [842, 595, 0]], '統一 A4：每頁都是 A4，方向跟著內容');
+  await page.selectOption('#size', 'width');
+  const w = await sizes();
+  assert.ok(w.every(([x]) => x === 595), JSON.stringify(w));
+  assert.deepEqual(w.map(([, h]) => h), [893, 775, 326], '統一寬度：高度照比例');
+  await page.selectOption('#size', 'orig');
+  const o = await sizes(); assert.ok(o[1][0] > 2000, '保持原尺寸：大圖頁面仍然很大');
+  // 旋轉的頁面轉正後：上半紅、下半藍（原本的 /Rotate 90 是順時針）
+  await page.selectOption('#size', 'a4'); await page.selectOption('#margin', '10');
+  const m = await convert(); await clear(); await add([f('m.pdf', m.data)]); await pages(3); await fmt('png'); await range('m.pdf', '1');
+  const px = await pixels((await convert()).data, 'image/png', [[0.5, 0.4], [0.5, 0.6]]);
+  assert.ok(px.at[0][0] > 200 && px.at[0][2] < 80 && px.at[1][2] > 200 && px.at[1][0] < 80, JSON.stringify(px.at));
+});
 await test('調整順序、各自輸出、跟圖片一樣大', async () => {
   await add([f('1.jpg', jpg), f('2.png', png)]);
   await page.getByLabel('上移：2.png').click();
-  await page.selectOption('#split', 'each'); await page.selectOption('#size', 'fit'); await page.selectOption('#margin', '0');
+  await page.selectOption('#split', 'each'); await page.selectOption('#size', 'orig'); await page.selectOption('#margin', '0');
   const z = await convert(); const n = await names(z.data);
   assert.deepEqual(n, ['2.pdf', '1.pdf']);
   const pg = (await PDFDocument.load(await (await JSZip.loadAsync(z.data)).file('2.pdf').async('nodebuffer'))).getPage(0);
@@ -194,7 +218,7 @@ await test('PDF → Word：段落、表格、圖片、兩欄；掃描檔；轉�
   assert.equal(xml.match(/<w:tbl>/g)?.length, 1); assert.match(xml, /w:gridSpan w:val="2"/); assert.match(xml, /w:vMerge/);
   assert.equal(Object.keys(z.files).filter(n => /media\/./.test(n)).length, 1);
   assert.deepEqual(paras.map(p => /^P(\d) /.exec(p.trim())?.[1]).filter(Boolean).join(''), '123456');
-  await clear(); await add([f('s.png', png)]); await page.selectOption('#size', 'fit'); await page.selectOption('#margin', '0');
+  await clear(); await add([f('s.png', png)]); await page.selectOption('#size', 'orig'); await page.selectOption('#margin', '0');
   const scan = await convert(); await page.selectOption('#size', 'a4'); await page.selectOption('#margin', '10');
   await clear(); await add([f('scan.pdf', scan.data)]); await pages(1); await fmt('docx');
   await convert(); await status('掃描圖');

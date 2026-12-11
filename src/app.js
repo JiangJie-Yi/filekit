@@ -102,6 +102,7 @@ function draw() {
   const need = {
     raster: /jpg|png|webp/.test(format), lossy: /jpg|webp/.test(format),
     pictures: has('image') || has('text'),
+    sized: fitting().length > 0,
   };
   for (const n of document.querySelectorAll('#options [data-for]')) {
     n.hidden = !n.dataset.for.split(' ').includes(action) || (n.dataset.need && !need[n.dataset.need]);
@@ -362,13 +363,15 @@ async function toPdf(list, out, notes) {
     await breathe();
     try {
       // 每個檔案先各自做成一份 PDF，再依輸出方式合併或拆開
-      const one = await C.newPdf();
+      let one = await C.newPdf();
       if (it.kind === 'pdf') {
         const src = await C.loadSource(it.file);
         if (!src) notes.push(`${it.name} 有加密，頁面改以圖像放入（文字仍可搜尋）`);
         await C.appendPages(one, src, it.doc, ranges.get(it), 0);
       } else await ({ text: C.addText, word: addWord }[it.kind] ?? C.addImage)(one, it.file, opt);
       if (stop) return;
+      finishTextLayer(one);
+      one = await C.uniformPages(one, opt.size); // 合併的頁面統一大小，不會忽大忽小
       if (rotate) for (const p of one.getPages()) p.setRotation(degrees((p.getRotation().angle + rotate) % 360));
       finishTextLayer(one);
       const base = it.kind === 'pdf' ? `${stem(it.name)}_整理` : stem(it.name);

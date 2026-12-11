@@ -156,7 +156,13 @@ async function embed(pdf, file) {
 export async function addImage(pdf, file, { size, margin }) {
   const img = await embed(pdf, file);
   const m = margin * 72 / 25.4;
-  if (size === 'fit') {
+  if (size === 'width') {
+    // 統一寬度：每頁都是 A4 寬，高度照圖片比例
+    const W = A4[0], k = (W - 2 * m) / img.width, h = Math.min(img.height * k, 14400 - 2 * m);
+    pdf.addPage([W, h + 2 * m]).drawImage(img, { x: m, y: m, width: W - 2 * m, height: h });
+    return;
+  }
+  if (size === 'orig' || size === 'fit') {
     // 以 96 DPI 換算；PDF 單邊上限 14400 點
     const k = Math.min(0.75, (14400 - 2 * m) / Math.max(img.width, img.height));
     const w = img.width * k, h = img.height * k;
@@ -167,6 +173,36 @@ export async function addImage(pdf, file, { size, margin }) {
   const k = Math.min((W - 2 * m) / img.width, (H - 2 * m) / img.height);
   const w = img.width * k, h = img.height * k;
   pdf.addPage([W, H]).drawImage(img, { x: (W - w) / 2, y: (H - h) / 2, width: w, height: h });
+}
+
+/**
+ * 把每頁縮放成一樣的大小：a4＝A4（依頁面方向自動直橫，置中）；width＝A4 寬、高度照比例。
+ * 已經是目標大小的頁面原樣保留；要縮放的頁面會變成內嵌頁面（文字仍可搜尋，連結與註解會消失）。
+ */
+export async function uniformPages(pdf, size) {
+  if (size !== 'a4' && size !== 'width') return pdf;
+  const pages = pdf.getPages();
+  const plan = pages.map(p => {
+    const { width: w, height: h } = p.getSize(), r = ((p.getRotation().angle % 360) + 360) % 360;
+    const [vw, vh] = r % 180 ? [h, w] : [w, h];
+    let W, H, k;
+    if (size === 'a4') { [W, H] = vw > vh ? [A4[1], A4[0]] : A4; k = Math.min(W / vw, H / vh); }
+    else { W = A4[0]; k = W / vw; H = Math.min(vh * k, 14400); }
+    const same = Math.abs(vw - W) < 1 && Math.abs(vh - H) < 1;
+    return { r, w, h, vw, vh, W, H, k, same };
+  });
+  if (plan.every(x => x.same)) return pdf;
+  const out = await PDFDocument.create();
+  for (const [i, x] of plan.entries()) {
+    if (x.same) { out.addPage((await out.copyPages(pdf, [i]))[0]); continue; }
+    const [form] = await out.embedPdf(pdf, [i]);
+    const page = out.addPage([x.W, x.H]);
+    // 原頁面若有旋轉，畫的時候一併轉正；再置中
+    const ox = (x.W - x.vw * x.k) / 2, oy = (x.H - x.vh * x.k) / 2;
+    const shift = { 0: [0, 0], 90: [0, x.w], 180: [x.w, x.h], 270: [x.h, 0] }[x.r];
+    page.drawPage(form, { x: ox + shift[0] * x.k, y: oy + shift[1] * x.k, xScale: x.k, yScale: x.k, rotate: degrees(-x.r) });
+  }
+  return out;
 }
 
 export async function readText(file) {
