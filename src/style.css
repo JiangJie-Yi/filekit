@@ -46,7 +46,7 @@ button { cursor: pointer; }
 
 .drop { margin-top: 20px; background: var(--panel); border: 2px dashed var(--line); border-radius: 8px; }
 .drop.over { border-color: var(--accent); background: var(--tint); }
-.drop.empty .pickbar { flex-direction: column; justify-content: center; min-height: 220px; text-align: center; }
+.drop.empty .pickbar { flex-direction: column; justify-content: center; min-height: 220px; padding-block: 10vh; text-align: center; }
 .drop.empty .clear { display: none; }
 .pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; }
 .layout > .work { min-width: 0; }
