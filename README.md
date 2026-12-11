@@ -6,7 +6,9 @@
 - 圖片、Word、TXT、PDF → PDF（可合併）
 - PDF 整理：合併多個 PDF、每頁拆成單檔、擷取指定頁、旋轉；有密碼的 PDF 也能處理
 
-直接用：開啟 `PDF轉換工具.html`。
+線上使用：https://jiangjie-yi.github.io/PdfConverter/ （檔案仍只在你的電腦上處理）
+
+離線使用：下載 `PDF轉換工具.html`，雙擊開啟。
 
 開發：
 
