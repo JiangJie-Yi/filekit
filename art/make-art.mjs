@@ -3,9 +3,10 @@
 import fs from 'node:fs';
 
 // 讓線條有一點手繪的抖動
-const ROUGH = '<filter id="r" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".045" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="1.6"/></filter>';
-const line = (box, body, w = 2.4) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}">${ROUGH}<g filter="url(#r)" fill="none" stroke="#000" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`;
-const fill = (box, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}">${ROUGH}<g filter="url(#r)" fill="#000">${body}</g></svg>`;
+const ROUGH = '<filter id="r" x="-10%" y="-10%" width="120%" height="120%"><feTurbulence type="fractalNoise" baseFrequency=".028" numOctaves="2" seed="7"/><feDisplacementMap in="SourceGraphic" scale="2.4"/></filter>';
+const line = (box, body, w = 3) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}">${ROUGH}<g filter="url(#r)" fill="none" stroke="#000" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round">${body}</g></svg>`;
+// off：色塊故意偏離線稿一點，像手工套色
+const fill = (box, body, off = [0, 0]) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}">${ROUGH}<g filter="url(#r)" fill="#000"><g transform="translate(${off})">${body}</g></g></svg>`;
 const url = svg => `url("data:image/svg+xml,${encodeURIComponent(svg).replace(/'/g, '%27')}")`;
 
 /* ---------- 四個動作的圖示（48×48） ---------- */
@@ -44,17 +45,21 @@ const hero = {
   // 地上的影子
   shadow: fill(H, '<ellipse cx="100" cy="121" rx="66" ry="6"/>'),
   // 箱子與紙張的淡色底
-  tint: fill(H, '<path d="M40 70 L30 40 Q100 31 170 40 L160 70 Z"/>'),
+  tint: fill(H, '<path d="M40 70 L30 40 Q100 31 170 40 L160 70 Z"/>', [5, 4]),
+  // 箱子前面：先用底色蓋住紙的下半，再疊一塊錯位的色塊
   front: fill(H, '<path d="M35 70 Q100 62 165 70 L157 117 Q100 121 43 117 Z"/>'),
+  ftint: fill(H, '<path d="M35 70 Q100 62 165 70 L157 117 Q100 121 43 117 Z"/>', [6, 4]),
   paper: fill(H, `<path d="M50 26 L92 19 L100 80 L58 87 Z"/><path d="M104 21 L146 27 L140 88 L98 82 Z"/>`),
   // 線稿分三層：箱子後緣（被紙蓋住）、紙張、箱子前面（蓋住紙的下半）
-  back: line(H, '<path d="M40 68 L30 40 Q100 31 170 40 L160 68"/>', 2.6),
+  back: line(H, '<path d="M40 68 L30 40 Q100 31 170 40 L160 68"/>', 3.4),
   pline: line(H, `<path d="M50 26 Q71 22 92 19 Q95 44 97.5 66"/><path d="M50 26 Q53 48 55.5 68"/><path d="M58 36 L86 31.5"/><path d="M60 44 L84 40.5"/><path d="M61.5 52 L78 49.5"/>
-    <path d="M104 21 Q125 24 146 27 Q144 47 142.5 67"/><path d="M104 21 Q102 44 101 66"/><path d="M107 52 L116 41 L123 48 L127 44 L135 54"/><circle cx="129" cy="34.5" r="4"/>`, 2.6),
+    <path d="M104 21 Q125 24 146 27 Q144 47 142.5 67"/><path d="M104 21 Q102 44 101 66"/><path d="M107 52 L116 41 L123 48 L127 44 L135 54"/><circle cx="129" cy="34.5" r="4"/>`, 3.2),
   line: line(H, `
     <path d="M36 70 Q100 62 164 70"/><path d="M36 70 Q100 75 164 70 L157 117 Q100 121 43 117 Z"/>
     <path d="M91 74 L109 74 L108.5 86 Q100 88 91.5 86 Z"/><path d="M100 79 L100 82"/>
-    <path d="M62 96 Q68 95 74 96"/><path d="M126 96 Q132 95 138 96"/>`, 2.6),
+    <path d="M62 96 Q68 95 74 96"/><path d="M126 96 Q132 95 138 96"/>
+    <path d="M136 113 L146 103" stroke-width="2"/><path d="M143 113.5 L150 106.5" stroke-width="2"/><path d="M129 113 L137 105" stroke-width="2"/>
+    <path d="M37 50 L42 45" stroke-width="2"/><path d="M38.5 57 L45 50.5" stroke-width="2"/>`, 3.4),
   // 閃光與動態線（主色）
   spark: fill(H, `<path d="M167 8 L170 16 L178 19 L170 22 L167 30 L164 22 L156 19 L164 16 Z"/><path d="M40 14 L42 19 L47 21 L42 23 L40 28 L38 23 L33 21 L38 19 Z"/>
     <circle cx="183" cy="48" r="2.4"/><circle cx="25" cy="44" r="2"/>`),
@@ -63,33 +68,33 @@ const hero = {
 /* ---------- 預覽區的提示：放大鏡看著一張紙（120×96） ---------- */
 const P = '0 0 120 96';
 const peek = {
-  tint: fill(P, '<path d="M30 8 L72 8 L86 22 L86 86 L30 86 Z"/>'),
+  tint: fill(P, '<path d="M30 8 L72 8 L86 22 L86 86 L30 86 Z"/>', [5, 4]),
   line: line(P, `<path d="M30 8 Q50 7.6 72 8 L86 22 Q86.4 54 86 86 Q58 86.4 30 86 Q29.6 47 30 8 Z"/><path d="M72 8.3 L72 22 L85.7 22"/>
     <path d="M39 34 L70 33.6"/><path d="M39 43 L66 42.8"/><path d="M39 52 L58 51.8"/>
-    <circle cx="80" cy="62" r="15"/><path d="M91 73 L104 86"/><path d="M73 55 Q76 51.5 81 51"/>`, 2.4),
+    <circle cx="80" cy="62" r="15"/><path d="M91 73 L104 86"/><path d="M73 55 Q76 51.5 81 51"/>`, 3),
 };
 
 /* ---------- 左上角 LOGO：交叉的鎚子與扳手（48×48） ---------- */
 const WRENCH = 'M19 3.5 L19 9.5 Q24 12 29 9.5 L29 3.5 Q35 7 34 14 Q32 19 27 19.5 L27 35 Q31 37 31 41 Q30.5 46 24 46 Q17.5 46 17 41 Q17 37 21 35 L21 19.5 Q16 19 14 14 Q13 7 19 3.5 Z';
 const HAMMER = '<path d="M11 7 Q24 6 37 7 L37.5 16 Q24 16.6 10.5 16 Z"/><path d="M21.5 16.3 L21 42 Q24 44.5 27 42 L26.5 16.3"/>';
 const logo = {
-  fill: fill(B, `<g transform="rotate(45 24 24)"><path d="M11 7 Q24 6 37 7 L37.5 16 Q24 16.6 10.5 16 Z"/></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/></g>`),
+  fill: fill(B, `<g transform="rotate(45 24 24)"><path d="M11 7 Q24 6 37 7 L37.5 16 Q24 16.6 10.5 16 Z"/></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/></g>`, [2, 2]),
   // 扳手疊在鎚子上面：鎚子的線在扳手範圍內挖掉
   line: line(B, `<defs><mask id="k"><rect width="48" height="48" fill="#fff"/><g transform="rotate(-45 24 24)"><path d="${WRENCH}" fill="#000" stroke="#000" stroke-width="5"/></g></mask></defs>
-    <g mask="url(#k)"><g transform="rotate(45 24 24)">${HAMMER}</g></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/><circle cx="24" cy="41" r="1.6"/></g>`, 2.6),
+    <g mask="url(#k)"><g transform="rotate(45 24 24)">${HAMMER}</g></g><g transform="rotate(-45 24 24)"><path d="${WRENCH}"/><circle cx="24" cy="41" r="1.6"/></g>`, 3),
 };
 // 分頁圖示：固定顏色的同一個 LOGO
-const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#0b6b50"/><g transform="translate(4 4) scale(.833)">${logo.fill.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('fill="#000"', 'fill="#5cc9a4"')}${logo.line.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('stroke="#000" stroke-width="2.6"', 'stroke="#fff" stroke-width="2.6"')}</g></svg>`;
+const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48"><rect width="48" height="48" rx="11" fill="#0b6b50"/><g transform="translate(4 4) scale(.833)">${logo.fill.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('fill="#000"', 'fill="#5cc9a4"')}${logo.line.replace(/^<svg[^>]*>/, '').replace(/<\/svg>$/, '').replace('stroke="#000" stroke-width="3"', 'stroke="#fff" stroke-width="3"')}</g></svg>`;
 
 const rules = [
   '/* 由 art/make-art.mjs 產生，請不要直接修改 */',
   /* 動作卡片：左邊放圖示 */
   '.action { padding-left: 82px; min-height: 80px; }',
   '.action::before, .action::after { content: ""; position: absolute; left: 14px; top: 50%; width: 56px; height: 56px; translate: 0 -50%; pointer-events: none; mask: var(--m) center / contain no-repeat; }',
-  '.action::before { --m: var(--f); background: color-mix(in srgb, var(--accent) 22%, transparent); }',
+  '.action::before { --m: var(--f); background: color-mix(in srgb, var(--accent) 38%, transparent); }',
   '.action::after { --m: var(--l); background: var(--ink); }',
   '.action:has(input:checked)::after { background: var(--accent); }',
-  ...Object.entries(icons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),
+  ...Object.entries(icons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill, [2.5, 2.5]))}; --l: ${url(line(B, v.line))}; }`),
   /* 左上角 LOGO */
   'h1 { display: flex; align-items: center; gap: 10px; }',
   '.logo { position: relative; flex: none; width: 38px; height: 38px; border-radius: 10px; background: var(--accent); }',
@@ -102,11 +107,12 @@ const rules = [
   '.drop.empty .hero { display: block; }',
   '.hero i { position: absolute; inset: 0; mask: var(--m) center / contain no-repeat; }',
   `.hero .h-shadow { --m: ${url(hero.shadow)}; background: var(--line); opacity: .6; }`,
-  `.hero .h-tint { --m: ${url(hero.tint)}; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); }`,
+  `.hero .h-tint { --m: ${url(hero.tint)}; background: color-mix(in srgb, var(--accent) 40%, var(--panel)); }`,
   `.hero .h-back { --m: ${url(hero.back)}; background: var(--ink); }`,
   `.hero .h-paper { --m: ${url(hero.paper)}; background: var(--panel); }`,
   `.hero .h-pline { --m: ${url(hero.pline)}; background: var(--ink); }`,
-  `.hero .h-front { --m: ${url(hero.front)}; background: color-mix(in srgb, var(--accent) 24%, var(--panel)); }`,
+  `.hero .h-front { --m: ${url(hero.front)}; background: var(--panel); }`,
+  `.hero .h-ftint { --m: ${url(hero.ftint)}; background: color-mix(in srgb, var(--accent) 40%, var(--panel)); }`,
   `.hero .h-line { --m: ${url(hero.line)}; background: var(--ink); }`,
   `.hero .h-spark { --m: ${url(hero.spark)}; background: var(--accent); }`,
   '@media (prefers-reduced-motion: no-preference) {',
@@ -117,7 +123,7 @@ const rules = [
   '}',
   /* 預覽區的提示文字上方放小插圖 */
   '.pv-empty::before, .pv-empty::after { content: ""; display: block; width: 150px; height: 120px; margin: 0 auto 14px; mask: var(--m) center / contain no-repeat; }',
-  `.pv-empty::before { --m: ${url(peek.tint)}; background: color-mix(in srgb, var(--accent) 16%, transparent); }`,
+  `.pv-empty::before { --m: ${url(peek.tint)}; background: color-mix(in srgb, var(--accent) 28%, transparent); }`,
   `.pv-empty::after { --m: ${url(peek.line)}; background: var(--soft); order: -1; margin-top: -134px; }`,
   '.preview .pv-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; }',
   '.pv-empty::before { order: -2; }',
