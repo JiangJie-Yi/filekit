@@ -27,3 +27,6 @@ const out = html.replace('/*CODE*/', () => app);
 fs.writeFileSync('FileKit.html', out);
 fs.writeFileSync('index.html', out); // 網站首頁直接就是 App，不用轉址（內容相同，git 只存一份）
 console.log('FileKit.html', (fs.statSync('FileKit.html').size / 1e6).toFixed(1), 'MB');
+const { buildFonts } = await import('./fonts.mjs');
+const fonts = buildFonts();
+console.log('fonts/', fonts.files, '個字型檔', (fonts.size / 1e6).toFixed(1), 'MB');

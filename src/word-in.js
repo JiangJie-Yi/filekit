@@ -3,6 +3,7 @@ import JSZip from 'jszip';
 import { renderAsync } from 'docx-preview';
 import { addTextLayer } from './textlayer.js';
 import { fixTextDirection } from './docx-fix.js';
+import { installFonts, embedFonts, localFonts } from './fonts.js';
 
 const W = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main';
 const PAGE = '', PAGES = '';
@@ -162,6 +163,8 @@ export async function addWord(pdf, file, { toBlob, stopped }) {
   await new Promise(ok => { frame.onload = ok; document.body.append(frame); });
   try {
     const doc = frame.contentDocument, view = frame.contentWindow;
+    const have = await localFonts(doc); // 電腦本來就有的字型不必嵌入
+    await installFonts(doc); // 文件用到、電腦卻沒有的字型，改用開源字型排版
     const styles = doc.createElement('div'), extra = doc.createElement('style');
     extra.textContent = CSS;
     doc.head.append(extra);
@@ -268,7 +271,9 @@ export async function addWord(pdf, file, { toBlob, stopped }) {
       const at = page.getBoundingClientRect(), w = win.getBoundingClientRect();
       const segments = [...textSegments(win, at, [w.top, w.bottom]),
         ...[...page.querySelectorAll(':scope > div')].filter(d => d !== win).flatMap(d => textSegments(d, at, [-1e9, 1e9]))];
-      const canvas = await paint(wrapper, css, look.width, look.height, Math.min(200 / 96, 8000 / Math.max(look.width, look.height)));
+      // SVG 圖片讀不到網頁字型，把這一頁用到的字型分塊直接嵌進去
+      const fonts = await embedFonts(css + new XMLSerializer().serializeToString(wrapper), wrapper.textContent, have);
+      const canvas = await paint(wrapper, fonts + css, look.width, look.height, Math.min(200 / 96, 8000 / Math.max(look.width, look.height)));
       let blob = await toBlob(canvas, 'image/png'), jpeg = false;
       if (blob.size > 1.2e6) { // 照片多的頁面改用 JPEG，檔案小很多
         const j = await toBlob(canvas, 'image/jpeg', 0.92);

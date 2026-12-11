@@ -9,6 +9,7 @@ import { ARCHIVE, ARCHIVE_LIMIT, pack, unpack } from './archive.js';
 import { showPreview, clearPreview } from './preview.js';
 import { openEditor } from './edit.js';
 import { docToDocx, xlsToXlsx } from './legacy.js';
+import { installFonts } from './fonts.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -48,6 +49,7 @@ let viewToken = 0;
 function select(it) {
   selected = it;
   const my = ++viewToken;
+  if (it && /word|text|excel/.test(it.kind)) installFonts(); // 預覽文件時才登記開源字型
   for (const li of document.querySelectorAll('#list li')) li.setAttribute('aria-current', li.item === it);
   if (!it) return clearPreview(items.length ? '點左邊清單中的檔案，就會在這裡預覽' : '把檔案拖進左邊，這裡就會顯示預覽');
   const meta = [sizeText(it.size ?? it.file.size), it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`].filter(Boolean).join('，');

@@ -1,5 +1,6 @@
 import * as pdfjs from 'pdfjs-dist/legacy/build/pdf.mjs';
 import { PDFDocument, degrees } from 'pdf-lib';
+import { fontsFor } from './fonts.js';
 import { addTextLayer, chunks } from './textlayer.js';
 
 const assets = JSON.parse(document.getElementById('assets').textContent);
@@ -201,8 +202,9 @@ export async function addText(pdf, file, { margin }) {
   canvas.width = W; canvas.height = H;
   const ctx = canvas.getContext('2d');
   const font = `${size}px "Microsoft JhengHei", "PingFang TC", "Noto Sans TC", sans-serif`;
-  ctx.font = font;
   const text = (await readText(file)).replace(/\r\n?/g, '\n').replace(/\t/g, '    ').replace(/\f/g, '\n').trimEnd();
+  await fontsFor(font, text); // 線上版：沒有正黑體的電腦改用思源黑體
+  ctx.font = font;
   const lines = text.split('\n').flatMap(l => wrapLine(l, W - 2 * m, s => ctx.measureText(s).width));
   const per = Math.floor((H - 2 * m) / lead);
   for (let i = 0; i < lines.length; i += per) {

@@ -1554,3 +1554,18 @@ Apache License
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+## 開源字型（SIL Open Font License 1.1）
+
+線上版的 `fonts/` 資料夾放了以下字型的 woff2 分塊（取自 Fontsource），電腦上沒有文件用到的字型時才下載。各字型的完整授權條文與著作權聲明，放在同資料夾的 `OFL-*.txt`。
+
+| 字型 | Fontsource 版本 | 用來代替 |
+|---|---|---|
+| 思源宋體 Noto Serif TC | 5.3.2 | 新細明體、細明體 |
+| 思源黑體 Noto Sans TC | 5.3.2 | 微軟正黑體 |
+| 霞鶩文楷 LXGW WenKai TC | 5.3.2 | 標楷體 |
+| Tinos | 5.3.1 | Times New Roman（字寬相同） |
+| Arimo | 5.3.1 | Arial（字寬相同） |
+| Cousine | 5.3.1 | Courier New（字寬相同） |
+| Carlito | 5.3.1 | Calibri（字寬相同） |
+| Caladea | 5.3.1 | Cambria（字寬相同） |
