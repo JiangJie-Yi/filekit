@@ -6,6 +6,9 @@
 <title>百寶箱 FileKit</title>
 <link rel="icon" href="/*FAVICON*/">
 <style>/*STYLE*/</style>
+<!-- 網路上頁面是分段送達的：英文補好前先不顯示，免得先只有中文、再擠出英文。沒有 JS 時照常顯示 -->
+<script>document.documentElement.classList.add('i18n-wait');</script>
+<style>.i18n-wait main { visibility: hidden; }</style>
 <script>try { const t = localStorage.getItem('theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch { /* 無痕模式 */ }</script>
 </head>
 <body>
