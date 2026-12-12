@@ -128,6 +128,11 @@
         <label data-for="ocr">語言
           <select id="ocrlang"><option value="chi_tra+eng" selected>中文＋英文</option><option value="chi_tra">中文</option><option value="eng">英文</option></select></label>
         <div class="wide checks" data-for="ocr"><label><input id="ocrtxt" type="checkbox" checked>另存 TXT 文字檔</label></div>
+        <div class="wide" data-for="table"><span class="cap">轉成</span><div id="tformats" class="formats"></div></div>
+        <label data-for="table" data-need="csvOut">CSV 編碼
+          <select id="tbom"><option value="1" selected>UTF-8 加 BOM（Excel 開中文不亂碼）</option><option value="0">UTF-8 不加 BOM</option></select></label>
+        <div class="wide" data-for="md"><span class="cap">轉成</span><div id="mformats" class="formats"></div></div>
+        <div class="wide" data-for="font"><span class="cap">轉成</span><div id="ffmts" class="formats"></div></div>
       </section>
       <p id="tip" class="tip" hidden></p>
 
@@ -137,6 +142,11 @@
       </div>
       <progress id="bar" max="1" value="0" hidden aria-label="處理進度"></progress>
       <section id="results" class="results" hidden aria-label="解壓縮結果"></section>
+      <section id="tools" class="tools" aria-label="小工具">
+        <h2 class="cap">小工具</h2>
+        <div id="toolbtns" class="toolbtns"></div>
+        <div id="toolpane" class="toolpane" hidden></div>
+      </section>
     </div>
     <aside id="preview" class="preview" aria-label="預覽"></aside>
   </div>

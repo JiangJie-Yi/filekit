@@ -457,7 +457,7 @@ async function openExcel(file) {
 const display = c => c == null ? '' : c.f && (c.v == null || c.v === '') ? '=' + c.f : c.w ?? (c.v == null ? '' : String(c.v));
 const raw = c => c == null ? '' : c.f ? '=' + c.f : c.v == null ? '' : String(c.v);
 
-function showExcel(it) {
+function showExcel(it, focus) {
   const ws = it.wb.Sheets[it.sheet];
   const range = XLSX.utils.decode_range(ws['!ref'] ?? 'A1:A1');
   const rows = Math.min(range.e.r + 6, MAX_ROWS), cols = Math.min(Math.max(range.e.c + 3, 8), MAX_COLS);
@@ -470,6 +470,15 @@ function showExcel(it) {
   const bar = el('input', { type: 'text', className: 'ed-formula', placeholder: '選一格後在這裡輸入；公式以 = 開頭', autocomplete: 'off' });
   bar.setAttribute('aria-label', '儲存格內容');
   const where = el('span', { className: 'ed-where', textContent: '' });
+  // 復原／重做：改格、公式列、清除都算一步，最多 100 步（比照 Word）
+  const h = it.xhist ??= { undo: [], redo: [] };
+  const hbtn = (text, label, key, fn) => {
+    const b = el('button', { type: 'button', className: 'tb-btn', textContent: text, title: `${label}（${key}）` });
+    b.setAttribute('aria-label', label);
+    b.onmousedown = e => { if (!sel?.querySelector('input')) e.preventDefault(); }; // 不搶走焦點；正在編輯的格子則先收下
+    b.onclick = fn;
+    return b;
+  };
   const table = el('table', { className: 'ed-grid' });
   const head = el('tr', {}, el('th'), ...Array.from({ length: cols }, (_, c) => el('th', { textContent: XLSX.utils.encode_col(c) })));
   table.append(el('thead', {}, head));
@@ -504,11 +513,45 @@ function showExcel(it) {
     place(td); catcher.value = ''; catcher.focus({ preventScroll: true });
   };
   const commit = (td, text) => {
-    const key = `${it.sheet}!${td.dataset.ref}`;
-    if (text === raw(ws[td.dataset.ref]) && !it.edits.has(key)) return;
+    const key = `${it.sheet}!${td.dataset.ref}`, had = it.edits.has(key), old = it.edits.get(key);
+    if (had ? old === text : text === raw(ws[td.dataset.ref])) return;
+    h.undo.push({ key, had, old, now: text });
+    if (h.undo.length > 100) h.undo.shift();
+    h.redo.length = 0;
     it.edits.set(key, text);
     td.textContent = text; td.classList.add('ed-changed'); td.classList.remove('ed-num');
-    dirty(it);
+    dirty(it); sync();
+  };
+  /** 把一步套回去：back 為 true 是復原，否則重做。 */
+  const travel = back => {
+    const from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
+    if (!from.length) return;
+    const step = from.pop(); to.push(step);
+    const i = step.key.lastIndexOf('!'), sheet = step.key.slice(0, i), ref = step.key.slice(i + 1), src = it.wb.Sheets[sheet];
+    if (!back) it.edits.set(step.key, step.now);
+    else if (step.had) it.edits.set(step.key, step.old);
+    else if (it.xsaved) it.edits.set(step.key, raw(src[ref])); // 存過檔後，原始值要明確寫回去
+    else it.edits.delete(step.key);
+    excelState(it);
+    if (sheet !== it.sheet) { it.sheet = sheet; showExcel(it, ref); return; }
+    const td = tbody.querySelector(`td[data-ref="${ref}"]`);
+    if (!td) return sync();
+    const changedNow = it.edits.has(step.key);
+    td.textContent = changedNow ? it.edits.get(step.key) : display(ws[ref]);
+    td.classList.toggle('ed-changed', changedNow);
+    td.classList.toggle('ed-num', !changedNow && typeof ws[ref]?.v === 'number');
+    pick(td); sync();
+  };
+  const undo = () => travel(true), redo = () => travel(false);
+  const undoB = hbtn('↶', '復原', 'Ctrl+Z', undo), redoB = hbtn('↷', '重做', 'Ctrl+Y', redo);
+  const sync = () => { undoB.disabled = !h.undo.length; redoB.disabled = !h.redo.length; };
+  /** Ctrl+Z／Ctrl+Y／Ctrl+Shift+Z；有處理就回傳 true。 */
+  const shortcut = e => {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return false;
+    const k = e.key.toLowerCase();
+    if (k === 'z' && !e.shiftKey) { e.preventDefault(); undo(); return true; }
+    if (k === 'y' || (k === 'z' && e.shiftKey)) { e.preventDefault(); redo(); return true; }
+    return false;
   };
   const edit = (td, start) => {
     pick(td);
@@ -538,17 +581,32 @@ function showExcel(it) {
   catcher.onkeydown = e => {
     const td = sel;
     if (!td || e.isComposing || td.querySelector('input')) return;
+    if (shortcut(e)) return;
     const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1], Enter: [1, 0], Tab: [0, 1] };
     if (arrows[e.key]) { e.preventDefault(); move(td, ...arrows[e.key]); }
     else if (e.key === 'F2') { e.preventDefault(); edit(td); }
-    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); commit(td, ''); bar.value = ''; }
+    else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); commit(td, ''); bar.value = value(td.dataset.ref); }
   };
   bar.oninput = () => { barDirty = true; };
-  bar.onkeydown = e => { if (e.key === 'Enter' && sel) { e.preventDefault(); barDirty = false; commit(sel, bar.value); move(sel, 1, 0); } };
+  bar.onkeydown = e => {
+    if (!barDirty && !e.isComposing && shortcut(e)) return; // 公式列沒在打字時，Ctrl+Z 復原儲存格
+    if (e.key === 'Enter' && sel) { e.preventDefault(); barDirty = false; commit(sel, bar.value); move(sel, 1, 0); } };
   bar.onchange = () => { if (sel && barDirty) { barDirty = false; commit(sel, bar.value); } };
   const note = range.e.r + 1 > MAX_ROWS || range.e.c + 1 > MAX_COLS ? el('p', { className: 'tip', textContent: `表格很大，只顯示前 ${MAX_ROWS} 列、${MAX_COLS} 欄；其餘內容存檔時會原樣保留。` }) : '';
-  $edit.replaceChildren(header(it), tabs, el('div', { className: 'ed-bar' }, where, bar), note, scroll);
-  pick(tbody.querySelector('td'));
+  $edit.replaceChildren(header(it), tabs, el('div', { className: 'ed-bar' }, el('div', { className: 'tb-group ed-hist', role: 'group' }, undoB, redoB), where, bar), note, scroll);
+  $edit.querySelector('.ed-hist').setAttribute('aria-label', '復原與重做');
+  sync();
+  pick((focus && tbody.querySelector(`td[data-ref="${focus}"]`)) || tbody.querySelector('td'));
+}
+
+/** 復原後可能回到沒修改的狀態：沒改過也沒存過檔，就不算已修改。 */
+function excelState(it) {
+  if (it.edits.size || it.xsaved) return dirty(it);
+  it.dirty = false;
+  const b = document.getElementById('esave'), s = document.getElementById('estatus');
+  if (b) b.disabled = true;
+  if (s) s.textContent = '雙擊儲存格或直接打字修改，Enter 確認；公式以 = 開頭';
+  changed(it);
 }
 
 /** 工作表名稱 → 壓縮檔裡的 XML 路徑 */
@@ -644,6 +702,7 @@ async function saveExcel(it) {
       put(zip, '[Content_Types].xml', types);
     }
   }
+  it.xsaved = true;
   return zip.generateAsync({ type: 'blob', compression: 'DEFLATE', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
 }
 

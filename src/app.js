@@ -13,6 +13,7 @@ import { installFonts } from './fonts.js';
 import { MEDIA_ACTIONS, MEDIA_TIPS, mediaKind, isMedia, loadMedia, showMedia, mediaJobs, mediaNeeds, mediaLabel, setupMediaOptions } from './media-ui.js';
 import { MODEL_ACTIONS, MODEL_TIPS, modelKind, loadModel3d, showModel, modelJobs, modelNeeds, modelLabel, setupModelOptions } from './model3d-ui.js';
 import { PDF_ACTIONS, PDF_TIPS, pdfLoaded, pdfPane, pdfPaneChanged, pdfJobs, pdfNeeds, pdfLabel, setupPdfOptions } from './pdf-ui.js';
+import { DATA_ACTIONS, DATA_TIPS, DATA_LABEL, dataKind, dataGuess, dataJobs, dataNeeds, dataLabel, setupDataOptions, showFont } from './data-ui.js';
 // 介面中英並列由 i18n-boot.js 負責：它放在頁面結構後面、大塊資料前面，第一張畫面就有英文
 
 const $ = id => document.getElementById(id);
@@ -24,8 +25,8 @@ const say = (text, bad) => { $('status').textContent = text; $('status').classNa
 const IMAGE = /\.(jpe?g|jfif|png|webp|gif|bmp|svg|avif)$/i;
 const kindOf = f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? 'pdf'
   : IMAGE.test(f.name) ? 'image' : /\.docx?$/i.test(f.name) ? 'word' : /\.xlsx?$/i.test(f.name) ? 'excel'
-  : /\.txt$/i.test(f.name) ? 'text' : ARCHIVE.test(f.name) ? 'archive' : mediaKind(f) ?? modelKind(f) ?? 'other';
-const LABEL = { pdf: 'PDF', word: 'Word', excel: 'Excel', text: 'TXT', archive: '壓縮檔', other: '檔案', folder: '資料夾', video: '影片', audio: '音訊', model: '3D' };
+  : /\.txt$/i.test(f.name) ? 'text' : ARCHIVE.test(f.name) ? 'archive' : mediaKind(f) ?? modelKind(f) ?? dataKind(f) ?? 'other';
+const LABEL = { pdf: 'PDF', word: 'Word', excel: 'Excel', text: 'TXT', archive: '壓縮檔', other: '檔案', folder: '資料夾', video: '影片', audio: '音訊', model: '3D', ...DATA_LABEL };
 
 const FORMATS = { jpg: ['JPG', 'image/jpeg'], png: ['PNG', 'image/png'], webp: ['WebP', 'image/webp'], docx: ['Word'], txt: ['TXT'] };
 const ACTIONS = {
@@ -34,6 +35,7 @@ const ACTIONS = {
   ...PDF_ACTIONS,
   ...MEDIA_ACTIONS,
   ...MODEL_ACTIONS,
+  ...DATA_ACTIONS,
   zip: { title: '壓縮', desc: '打包成 ZIP 或 7z，可加密碼', fits: () => true, go: '開始壓縮' },
   upgrade: { title: '轉成新版 Word／Excel', desc: '把舊版 .doc、.xls 存成 .docx、.xlsx', fits: it => !!it.legacy, go: '開始轉換' },
   unzip: { title: '解壓縮', desc: '解開 ZIP、RAR、7z、Mac 的 DMG 等壓縮檔', fits: it => it.kind === 'archive', go: '開始解壓縮' },
@@ -66,6 +68,7 @@ function select(it) {
   if (it.kind === 'pdf' && !it.doc) return clearPreview(it.error ?? (it.unlock ? '有密碼保護，請先在左邊解鎖' : '讀取中…'));
   if (isMedia(it)) return showMedia(it, meta);
   if (it.kind === 'model') return showModel(it, meta);
+  if (it.kind === 'font') return showFont(it, meta);
   if (it.kind === 'word' || it.kind === 'excel') {
     clearPreview('開啟中…');
     const pane = el('div', { className: 'ed-pane' });
@@ -94,6 +97,7 @@ function pickAction() {
       : kinds.size && [...kinds].every(k => k === 'video' || k === 'audio') ? 'aconv'
       : kinds.has('model') ? 'm3conv' // 模型連同貼圖一起放進來時，也是要處理模型
       : ok.includes('upgrade') && items.every(it => it.error || it.legacy && it.kind === 'excel') ? 'upgrade'
+      : dataGuess(kinds) ? dataGuess(kinds)
       : [...kinds].some(k => /image|word|text/.test(k)) ? 'pdf' : ok.includes('zip') ? 'zip' : null;
   }
   return ok;
@@ -117,7 +121,7 @@ function draw() {
     pictures: has('image') || has('text'),
     sized: fitting().length > 0,
     ...mediaNeeds(),
-    ...modelNeeds(), ...pdfNeeds(),
+    ...modelNeeds(), ...pdfNeeds(), ...dataNeeds(),
   };
   for (const n of document.querySelectorAll('#options [data-for]')) {
     n.hidden = !n.dataset.for.split(' ').includes(action) || (n.dataset.need && !need[n.dataset.need]);
@@ -132,7 +136,7 @@ function draw() {
     zip: zformat === 'zip' && $('zpass').value ? 'ZIP 加密使用 AES-256。Windows 內建的解壓縮打不開加密 ZIP，對方需要 7-Zip 或 WinRAR。' : 'RAR 是商業格式，只能解開不能製作；要更小的檔案請選 7z。',
     unzip: '分割壓縮檔（例如 part1.rar、part2.rar）請一次全部放進來。',
     ...MEDIA_TIPS,
-    ...MODEL_TIPS, ...PDF_TIPS,
+    ...MODEL_TIPS, ...PDF_TIPS, ...DATA_TIPS,
   };
   $('tip').textContent = tips[action] ?? ''; $('tip').hidden = !tips[action];
   $('runbar').hidden = !action;
@@ -476,7 +480,7 @@ async function run() {
   try {
     if (action === 'unzip') await unzip(list);
     else {
-      await { image: fromPdf, pdf: toPdf, zip, upgrade, ...mediaJobs({ stopped: () => stop, say }), ...modelJobs({ stopped: () => stop, say }), ...pdfJobs({ stopped: () => stop, say }) }[action](list, out, notes);
+      await { image: fromPdf, pdf: toPdf, zip, upgrade, ...mediaJobs({ stopped: () => stop, say }), ...modelJobs({ stopped: () => stop, say }), ...pdfJobs({ stopped: () => stop, say }), ...dataJobs({ stopped: () => stop, say, all: () => items }) }[action](list, out, notes);
       if (stop) say('已停止，沒有存檔');
       else if (!out.length) say(['沒有產生檔案', ...notes].join('\n'), true);
       else {
@@ -486,7 +490,7 @@ async function run() {
           const z = new JSZip();
           for (const [n, b] of out) z.file(n, b, { compression: /\.txt$/.test(n) ? 'DEFLATE' : 'STORE' });
           blob = await z.generateAsync({ type: 'blob' });
-          saved = `${stem(list[0].name)}_${action === 'pdf' ? 'PDF' : action === 'upgrade' ? '新版' : mediaLabel(action) ?? modelLabel(action) ?? pdfLabel(action) ?? FORMATS[format][0]}.zip`;
+          saved = `${stem(list[0].name)}_${action === 'pdf' ? 'PDF' : action === 'upgrade' ? '新版' : mediaLabel(action) ?? modelLabel(action) ?? pdfLabel(action) ?? dataLabel(action) ?? FORMATS[format][0]}.zip`;
         }
         save(blob, saved);
         say([`完成，已下載 ${saved}（${out.length > 1 ? `${out.length} 個檔案，` : ''}${sizeText(blob.size)}）`, ...notes].join('\n'));
@@ -540,6 +544,7 @@ segmented($('formats'), 'format', FORMATS, format, k => { format = k; store('for
 setupMediaOptions(() => draw());
 setupModelOptions(() => draw());
 setupPdfOptions(() => draw());
+setupDataOptions(() => draw());
 segmented($('zformats'), 'zformat', { zip: ['ZIP'], '7z': ['7z'] }, zformat, k => { zformat = k; draw(); });
 draw();
 select(null);

@@ -4,10 +4,13 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 const lib = 'node_modules/pdfjs-dist';
+// wawoff2（WOFF2 的 wasm）只在 Node 裡 export，瀏覽器裡補上，否則拿到的是空物件
+const wasmGlue = { name: 'wasm-glue', setup: b => b.onLoad({ filter: /wawoff2[\\/]build[\\/]\w+_binding\.js$/ }, a => ({
+  contents: fs.readFileSync(a.path, 'utf8') + '\n;if (typeof module !== "undefined" && module.exports !== Module) module.exports = Module;\n', loader: 'js' })) };
 const bundle = async (entry, extra = {}) =>
   (await build({ entryPoints: [entry], bundle: true, minify: true, format: 'iife', write: false,
-    charset: 'utf8', target: 'chrome110', external: ['canvas', 'fs', 'http', 'https', 'url', 'module', 'path2d'],
-    logLevel: 'error', ...extra })).outputFiles[0].text;
+    charset: 'utf8', target: 'chrome110', external: ['canvas', 'fs', 'path', 'http', 'https', 'url', 'module', 'path2d'],
+    plugins: [wasmGlue], logLevel: 'error', ...extra })).outputFiles[0].text;
 const folder = (dir, re) => Object.fromEntries(fs.readdirSync(dir).filter(f => re.test(f))
   .map(f => [f.replace(/\.bcmap$/, ''), fs.readFileSync(path.join(dir, f)).toString('base64')]));
 
