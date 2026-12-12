@@ -18,16 +18,23 @@
     "@fontsource/tinos": "^5.3.1",
     "@mediabunny/flac-encoder": "^1.66.7",
     "@mediabunny/mp3-encoder": "^1.66.7",
+    "@tesseract.js-data/chi_tra": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "7z-wasm": "^1.2.0",
     "docx": "^9.16.2",
     "docx-preview": "^0.4.1",
     "esbuild": "^0.28.2",
     "gifenc": "^1.0.3",
+    "jsqr": "^1.4.0",
     "jszip": "^3.10.2",
+    "marked": "^18.4.1",
     "mediabunny": "^1.66.7",
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "playwright-core": "^1.65.2",
+    "tesseract.js": "^7.0.0",
+    "qrcode-generator": "^2.0.4",
+    "wawoff2": "^2.0.1",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "license": "MIT",
@@ -35,5 +42,8 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/JiangJie-Yi/filekit.git"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
   }
 }

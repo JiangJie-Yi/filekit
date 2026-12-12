@@ -10,6 +10,9 @@ import assert from 'node:assert/strict';
 import * as D from 'docx';
 import { sampleDocx } from './fixtures/make-docx.mjs';
 import { sampleDoc, sampleDocTable, sampleXls } from './fixtures/make-legacy.mjs';
+import { spawn } from 'node:child_process';
+import * as XLSX from 'xlsx';
+import crypto from 'node:crypto';
 
 const shots = process.env.OUT;
 const browser = await chromium.launch({ channel: 'chrome' });
@@ -954,7 +957,638 @@ await test('影音編輯：刪中間一段、只留一段、變速、多段接�
   await page.click('#go'); await status('影片和音檔不能接在一起');
   await editDefaults();
 });
+
+/* ---------- 進階 PDF：壓縮、密碼、浮水印、頁碼、簽名、取出圖片、表單、OCR ---------- */
+const pdfText = async (name, data, n) => { // 把輸出的 PDF 放回清單轉成 TXT，確認文字抽得出來
+  await clear(); await add([f(name, data)]); await pages(n); await fmt('txt');
+  const t = (await convert()).data.toString(); await clear(); return t;
+};
+const noisePng = async (w, h) => Buffer.from(await page.evaluate(([w, h]) => {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'), d = x.createImageData(w, h);
+  for (let i = 0; i < d.data.length; i += 4) { const p = i / 4, u = p % w, v = p / w | 0; d.data[i] = u * 255 / w + Math.random() * 40; d.data[i + 1] = v * 255 / h + Math.random() * 40; d.data[i + 2] = 128 + Math.random() * 60; d.data[i + 3] = 255; }
+  x.putImageData(d, 0, 0); return c.toDataURL('image/png').split(',')[1];
+}, [w, h]), 'base64');
+const sameImage = (a, b) => page.evaluate(async ([a, b]) => {
+  const load = async s => { const i = new Image(); i.src = s; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [i.width, i.height, x.getImageData(0, 0, i.width, i.height).data]; };
+  const [p, q] = [await load(a), await load(b)];
+  if (p[0] !== q[0] || p[1] !== q[1]) return `尺寸不同 ${p[0]}x${p[1]} / ${q[0]}x${q[1]}`;
+  for (let i = 0; i < p[2].length; i++) if (p[2][i] !== q[2][i]) return `第 ${i} 個值不同`;
+  return 'same';
+}, [a, b]);
+const dataUrl = (buf, type) => `data:${type};base64,${buf.toString('base64')}`;
+
+await test('壓縮 PDF：檔案變小，文字仍可抽取', async () => {
+  const src = await PDFDocument.load(doc3), big = await src.embedPng(await noisePng(1800, 1200));
+  src.getPage(0).drawImage(big, { x: 50, y: 300, width: 300, height: 200 });
+  const before = Buffer.from(await src.save());
+  await add([f('大檔.pdf', before)]); await pages(3); await act('compress');
+  assert.equal(await page.$eval('#go', b => b.firstChild.textContent), '開始壓縮');
+  const r = await convert();
+  assert.equal(r.name, '大檔_壓縮.pdf');
+  assert.ok(r.data.length < before.length * 0.6, `${before.length} → ${r.data.length}`);
+  await status('小了');
+  const t = await pdfText('小檔.pdf', r.data, 3);
+  for (const i of [1, 2, 3]) assert.match(t, new RegExp(`第${i}頁 中文 Page`));
+});
+await test('加密碼：沒有密碼打不開、有密碼打得開；移除密碼', async () => {
+  await add([f('報告.pdf', doc3)]); await pages(3); await act('protect');
+  await page.click('#go'); await status('請輸入開啟密碼');
+  await page.fill('#ppass', '開門 pw123'); await page.fill('#powner', 'owner-456'); await page.uncheck('#pcopy');
+  const r = await convert(); assert.equal(r.name, '報告_加密.pdf');
+  assert.match(r.data.toString('latin1'), /\/AESV3/);
+  await assert.rejects(PDFDocument.load(r.data), /encrypted/i);
+  await page.fill('#ppass', ''); await page.fill('#powner', ''); await page.check('#pcopy');
+  // 放回清單：要密碼、密碼錯打不開、密碼對才看得到內容
+  await clear(); await add([f('鎖.pdf', r.data)]);
+  await page.locator('#list input[type=password]').waitFor();
+  await page.fill('#list input[type=password]', 'wrong'); await page.click('#list form button');
+  await page.getByPlaceholder('密碼不對').fill('開門 pw123'); await page.click('#list form button');
+  await pages(3); await fmt('txt');
+  assert.match((await convert()).data.toString(), /第2頁 中文 Page/);
+  // 只有開啟密碼時，照檔案的權限：不允許複製就不能取出圖片
+  await act('images'); await page.click('#go'); await status('權限不允許取出內容');
+  // 權限密碼也能移除密碼；移除後的檔案不用密碼
+  await act('unprotect'); await page.fill('#upass', 'nope'); await page.click('#go'); await status('密碼不對');
+  await page.fill('#upass', 'owner-456');
+  const u = await convert(); assert.equal(u.name, '鎖_解密.pdf');
+  assert.equal((await PDFDocument.load(u.data)).getPageCount(), 3);
+  await page.fill('#upass', '');
+  assert.match(await pdfText('解開.pdf', u.data, 3), /第3頁 中文 Page/);
+});
+await test('移除其他工具加密的 PDF（AES-128、RC4、AES-256，含物件資料流）的密碼', async () => {
+  await add([f('locked.pdf', fs.readFileSync('fixtures/locked.pdf'))]);
+  await page.fill('#list input[type=password]', 'test123'); await page.click('#list form button');
+  await pages(2); await act('unprotect');
+  assert.equal((await PDFDocument.load((await convert()).data)).getPageCount(), 2);
+  // qpdf 產生的檔案：開啟密碼、權限密碼都能解開
+  for (const [file, user, owner] of [['locked-aes128.pdf', 'user-128', 'own-128'], ['locked-rc4.pdf', 'user-rc4', 'own-rc4'], ['locked-aes256.pdf', '使用者256', 'own-256']]) {
+    for (const pw of [user, owner]) {
+      await clear(); await add([f(file, fs.readFileSync(`fixtures/${file}`))]);
+      await page.fill('#list input[type=password]', user); await page.click('#list form button');
+      await pages(1); await act('unprotect'); await page.fill('#upass', pw === owner ? owner : '');
+      const u = await convert();
+      const doc = await PDFDocument.load(u.data);
+      assert.equal(doc.getTitle(), '加密測試 Title', `${file} 的標題要解密`);
+      assert.match(await pdfText('解開.pdf', u.data, 1), /中文測試/, `${file} 用 ${pw}`);
+    }
+  }
+});
+await test('浮水印與頁碼：文字抽得出來', async () => {
+  await add([f('報告.pdf', doc3)]); await pages(3); await act('watermark');
+  await page.fill('#wmtext', '機密文件 SECRET'); await page.selectOption('#wmpos', 'center'); await page.selectOption('#wmangle', '45');
+  const w = await convert(); assert.equal(w.name, '報告_浮水印.pdf');
+  await clear(); await add([f('w.pdf', w.data)]); await pages(3); await act('pagenum');
+  await page.selectOption('#pnfmt', 'zh'); await page.fill('#pnstart', '5');
+  const n = await convert(); await page.fill('#pnstart', '1');
+  const t = await pdfText('n.pdf', n.data, 3);
+  assert.equal(t.match(/機密文件 ?SECRET/g)?.length, 3, t);
+  for (const k of [5, 6, 7]) assert.match(t, new RegExp(`第 ?${k} ?頁／共 ?7 ?頁`));
+  assert.match(t, /第2頁 中文 Page/);
+  // 浮水印真的畫在頁面中央（灰色）
+  await add([f('n.pdf', n.data)]); await pages(3); await fmt('png'); await range('n.pdf', '2');
+  // 45° 斜放的灰字：沿著對角線取樣，要有一些點是灰色
+  const diag = Array.from({ length: 40 }, (_, i) => [0.3 + i * 0.01, 0.5 + (0.5 - (0.3 + i * 0.01)) * 0.707]);
+  const px = await pixels((await convert()).data, 'image/png', diag);
+  assert.ok(px.at.filter(p => p[0] < 240 && Math.abs(p[0] - p[2]) < 12).length > 4, `中央要有灰色浮水印 ${JSON.stringify(px.at)}`);
+});
+await test('簽名：上傳簽名圖、拖到指定位置，像素出現在對的地方', async () => {
+  await add([f('合約.pdf', doc3)]); await pages(3); await act('sign');
+  await page.locator('#preview .sg-note', { hasText: '不是數位憑證' }).waitFor();
+  await page.click('#go'); await status('還沒有放簽名');
+  // 手寫一筆再清掉，改用上傳的紅色簽名圖
+  const pad = await page.locator('.sg-pad').boundingBox();
+  await page.mouse.move(pad.x + 20, pad.y + 20); await page.mouse.down(); await page.mouse.move(pad.x + 120, pad.y + 60, { steps: 5 }); await page.mouse.up();
+  await page.waitForFunction(() => !document.querySelector('.sg-row button.strong').disabled);
+  const red = Buffer.from(await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 200, height: 100 }), x = c.getContext('2d'); x.fillStyle = '#e00000'; x.fillRect(0, 0, 200, 100); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+  await page.setInputFiles('#preview input[type=file]', [f('簽名.png', red, 'image/png')]);
+  await page.getByLabel('下一頁').click(); await page.locator('.sg-where', { hasText: '第 2 / 3 頁' }).waitFor();
+  await page.getByRole('button', { name: '放到這一頁' }).click();
+  const box = page.locator('.sg-box'); await box.waitFor();
+  await page.evaluate(() => scrollTo(0, 0)); // 整頁都在畫面內，滑鼠才拖得到
+  await page.locator('.sg-page').evaluate(n => n.scrollIntoView({ block: 'center' }));
+  const fig = await page.locator('.sg-page').boundingBox(), b = await box.boundingBox();
+  // 拖到左上角附近，再把右下角往外拉大
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  await page.mouse.move(fig.x + fig.width * 0.25, fig.y + fig.height * 0.2, { steps: 8 }); await page.mouse.up();
+  await box.evaluate(n => n.scrollIntoView({ block: 'center' }));
+  const g = await page.locator('.sg-grip').boundingBox();
+  assert.ok(g.y > 0 && g.y + g.height < 800, `右下角要在畫面內 ${JSON.stringify(g)}`);
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await page.mouse.down(); await page.mouse.move(g.x + 40, g.y + 40, { steps: 4 }); await page.mouse.up();
+  const at = await box.evaluate(n => ['left', 'top', 'width', 'height'].map(k => parseFloat(n.style[k]) / 100));
+  assert.ok(at[2] > 0.3, `拉大後寬度 ${at[2]}`);
+  const r = await convert(); assert.equal(r.name, '合約_簽名.pdf');
+  await clear(); await add([f('s.pdf', r.data)]); await pages(3); await fmt('png'); await range('s.pdf', '2');
+  const [cx, cy] = [at[0] + at[2] / 2, at[1] + at[3] / 2];
+  const px = await pixels((await convert()).data, 'image/png', [[cx, cy], [at[0] + 0.01, at[1] + 0.01], [at[0] + at[2] - 0.01, at[1] + at[3] - 0.01], [cx, Math.min(0.98, at[1] + at[3] + 0.03)], [Math.max(0.01, at[0] - 0.03), cy]]);
+  for (const p of px.at.slice(0, 3)) assert.ok(p[0] > 200 && p[1] < 60 && p[2] < 60, `簽名範圍內要是紅色 ${p}`);
+  for (const p of px.at.slice(3)) assert.ok(!(p[0] > 200 && p[1] < 60), `簽名範圍外不是紅色 ${p}`);
+  await range('s.pdf', '1');
+  assert.ok(!(await pixels((await convert()).data, 'image/png', [[cx, cy]])).at[0].every((v, i) => i === 3 || (i ? v < 60 : v > 200)), '第 1 頁不應有簽名');
+});
+await test('取出圖片：和原圖一致', async () => {
+  const doc = await PDFDocument.create(), pg = doc.addPage([400, 400]);
+  pg.drawImage(await doc.embedJpg(Uint8Array.from(jpg)), { x: 0, y: 200, width: 200, height: 100 });
+  pg.drawImage(await doc.embedPng(Uint8Array.from(png)), { x: 0, y: 0, width: 200, height: 100 });
+  const p2 = doc.addPage([400, 400]); p2.drawImage(await doc.embedPng(await noisePng(64, 48)), { x: 10, y: 10, width: 64, height: 48 });
+  await add([f('相簿.pdf', Buffer.from(await doc.save()))]); await pages(2); await act('images');
+  const z = await convert(); assert.equal(z.name, '相簿_圖片.zip');
+  const zip = await JSZip.loadAsync(z.data);
+  assert.deepEqual(Object.keys(zip.files).sort(), ['第1頁_1.jpg', '第1頁_2.png', '第2頁_1.png']);
+  assert.ok((await zip.file('第1頁_1.jpg').async('nodebuffer')).equals(jpg), 'JPEG 要和原檔一模一樣');
+  assert.equal(await sameImage(dataUrl(await zip.file('第1頁_2.png').async('nodebuffer'), 'image/png'), dataUrl(png, 'image/png')), 'same');
+});
+await test('填寫表單：文字、勾選、下拉，可攤平', async () => {
+  const doc = await PDFDocument.create(), pg = doc.addPage([500, 400]), form = doc.getForm();
+  form.createTextField('姓名').addToPage(pg, { x: 50, y: 300, width: 300, height: 30 });
+  form.createCheckBox('同意').addToPage(pg, { x: 50, y: 250, width: 20, height: 20 });
+  const city = form.createDropdown('城市'); city.addOptions(['Taipei', 'Tokyo', 'Paris']); city.addToPage(pg, { x: 50, y: 200, width: 200, height: 30 });
+  const src = Buffer.from(await doc.save());
+  await add([f('申請表.pdf', src)]); await pages(1); await act('form');
+  await page.getByLabel('姓名').fill('王小明 Wang'); await page.getByLabel('同意').check(); await page.getByLabel('城市').selectOption('Tokyo');
+  const r = await convert(); assert.equal(r.name, '申請表_表單.pdf');
+  const got = (await PDFDocument.load(r.data)).getForm();
+  assert.equal(got.getTextField('姓名').getText(), '王小明 Wang');
+  assert.equal(got.getCheckBox('同意').isChecked(), true);
+  assert.deepEqual(got.getDropdown('城市').getSelected(), ['Tokyo']);
+  await page.check('#fflat');
+  const flat = await convert();
+  assert.equal((await PDFDocument.load(flat.data)).getForm().getFields().length, 0, '攤平後沒有欄位');
+  await page.uncheck('#fflat');
+  await clear(); await add([f('flat.pdf', flat.data)]); await pages(1); await fmt('png');
+  const px = await pixels((await convert()).data, 'image/png', [[(50 + 30) / 500, 1 - 315 / 400]]);
+  assert.ok(px.dark > 50, '攤平後姓名欄的字還在');
+});
+await test('文字辨識：離線單檔版會清楚提示不能用', async () => {
+  await add([f('掃描.pdf', doc3)]); await pages(3); await act('ocr');
+  assert.match(await page.textContent('#tip'), /離線單檔版無法使用文字辨識/);
+  await page.click('#go'); await status('離線單檔版無法使用文字辨識');
+});
+await test('文字辨識：透過本機伺服器取得語言資料，辨識出中英文字', async () => {
+  const PORT = 5207, server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise(ok => server.stdout.once('data', ok));
+    const web = await ctx.newPage(), outside = [];
+    web.on('request', r => { const u = new URL(r.url()); if (/^(https?|wss?):$/.test(u.protocol) && u.host !== `127.0.0.1:${PORT}`) outside.push(r.url()); });
+    web.on('pageerror', e => errors.push(e.message));
+    const scan = Buffer.from(await web.evaluate(() => {
+      // 一般文件的字級：16 點字、以 288 DPI 掃描
+      const c = Object.assign(document.createElement('canvas'), { width: 2400, height: 600 }), x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 2400, 600); x.fillStyle = '#000';
+      x.font = '64px "Microsoft JhengHei"'; x.fillText('今天天氣很好，文字辨識', 120, 220);
+      x.font = '64px Arial'; x.fillText('Hello OCR World', 120, 420);
+      return c.toDataURL('image/png').split(',')[1];
+    }), 'base64');
+    const doc = await PDFDocument.create(), img = await doc.embedPng(scan);
+    doc.addPage([600, 150]).drawImage(img, { x: 0, y: 0, width: 600, height: 150 });
+    await web.goto(`http://127.0.0.1:${PORT}/`);
+    await web.setInputFiles('#file', [f('掃描.pdf', Buffer.from(await doc.save()))]);
+    await web.locator('#list').getByText('1 頁').waitFor();
+    await web.$eval('#actions input[value="ocr"]', i => i.click());
+    const [d] = await Promise.all([web.waitForEvent('download', { timeout: 120000 }), web.click('#go')]);
+    const zip = await JSZip.loadAsync(fs.readFileSync(await d.path()));
+    assert.deepEqual(Object.keys(zip.files).sort(), ['掃描_OCR.pdf', '掃描_OCR.txt']);
+    const txt = await zip.file('掃描_OCR.txt').async('string');
+    assert.match(txt, /今天天氣很好/); assert.match(txt, /文字辨識/); assert.match(txt, /Hello OCR World/);
+    await web.close();
+    assert.deepEqual(outside, [], '不應連到本機伺服器以外的地方');
+    const t = await pdfText('辨識.pdf', await zip.file('掃描_OCR.pdf').async('nodebuffer'), 1);
+    assert.match(t, /Hello/); assert.match(t.replace(/\s+/g, ''), /天氣很好/);
+  } finally { server.kill(); }
+});
+/* ---------- 資料轉換與小工具 ---------- */
+// Big5 位元組：用 Node 的 Big5 解碼表反查（Node 沒有 Big5 編碼器）
+const big5 = (() => {
+  const d = new TextDecoder('big5'), m = new Map();
+  for (let a = 0x81; a <= 0xfe; a++) for (let b = 0x40; b <= 0xfe; b++) { const s = d.decode(Uint8Array.of(a, b)); if (s.length === 1 && !m.has(s)) m.set(s, [a, b]); }
+  return text => Buffer.from([...text].flatMap(c => (c.charCodeAt(0) < 128 ? [c.charCodeAt(0)] : m.get(c) ?? assert.fail(`Big5 沒有 ${c}`))));
+})();
+const tformat = k => pick(`input[name=tformat][value=${k}]`);
+const sheetRows = buf => { const wb = XLSX.read(buf); return XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1, defval: '' }); };
+const EXPECT = [
+  ['姓名', '編號', '金額', '備註'],
+  ['王小明', '007', 12.5, '台北市, 中正區'],
+  ['陳大文', '010', 300, '第一行\n第二行'],
+  ['林"小"美', 123, -4, ''],
+];
+
+await test('CSV（Big5、分號分隔）→ Excel → JSON → CSV（加 BOM），來回資料一致、中文不亂碼', async () => {
+  const csv = '姓名;編號;金額;備註\r\n王小明;007;12.5;"台北市, 中正區"\r\n陳大文;010;300;"第一行\n第二行"\r\n"林""小""美";123;-4;\r\n';
+  await add([f('名單.csv', big5(csv))]);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'table', '只有 CSV 時預設表格互轉');
+  await tformat('xlsx');
+  let r = await convert(); assert.equal(r.name, '名單.xlsx');
+  assert.match(await page.textContent('#status'), /Big5 編碼、分號分隔/);
+  const xrows = sheetRows(r.data);
+  assert.deepEqual(xrows.map(row => row.map(String)), EXPECT.map(row => row.map(String)));
+  assert.equal(typeof xrows[1][2], 'number', '數字要存成數字'); assert.equal(xrows[1][1], '007', '0 開頭的編號保持文字');
+
+  await clear(); await add([f('名單.xlsx', r.data)]);
+  await act('table'); await tformat('json');
+  r = await convert(); assert.equal(r.name, '名單.json');
+  const json = JSON.parse(r.data.toString('utf8'));
+  assert.deepEqual(json, EXPECT.slice(1).map(row => Object.fromEntries(EXPECT[0].map((k, i) => [k, row[i]]))));
+
+  await clear(); await add([f('名單.json', r.data)]);
+  await tformat('csv'); await page.selectOption('#tbom', '1');
+  r = await convert(); assert.equal(r.name, '名單.csv');
+  assert.deepEqual([...r.data.subarray(0, 3)], [0xef, 0xbb, 0xbf], '要有 UTF-8 BOM');
+  assert.equal(r.data.subarray(3).toString('utf8'), csv.replace(/;/g, ','));
+  await page.selectOption('#tbom', '0');
+  r = await convert(); assert.notEqual(r.data[0], 0xef, '不加 BOM');
+
+  // Tab 分隔、UTF-8 的 CSV 也認得；CSV → CSV 存成 _轉換
+  await clear(); await add([f('tab.csv', Buffer.from('a\tb\n1\t中文\n'))]);
+  r = await convert(); assert.equal(r.name, 'tab_轉換.csv');
+  assert.equal(r.data.toString('utf8'), 'a,b\r\n1,中文\r\n');
+  await clear(); await add([f('壞.json', Buffer.from('{"a":1}'))]); await page.click('#go'); await status('JSON 要是物件陣列');
+  await page.selectOption('#tbom', '1'); await tformat('xlsx');
+});
+
+await test('Markdown → HTML、Word、PDF：標題、清單、表格、程式碼、圖片', async () => {
+  const md = ['# 季度報告', '', '這是**粗體**與`程式碼`，還有[連結](https://example.com)。', '', '## 清單', '', '- 第一項', '- 第二項', '  1. 子項目', '', '1. 甲', '2. 乙', '',
+    '## 表格', '', '| 品項 | 數量 | 金額 |', '| :-- | --: | --: |', '| 蘋果 | 3 | 90 |', '| 香蕉 | 12 | 240 |', '',
+    '```js', 'const 總計 = 90 + 240;', 'console.log(總計);', '```', '', '![示意圖](images/chart.png)', '', '![網路圖](https://example.com/x.png)', '', '> 引言文字'].join('\n');
+  await add([f('報告.md', Buffer.from(md)), f('chart.png', png)]);
+  await act('md');
+  await pick('input[name=mformat][value=html]');
+  let r = await convert(); assert.equal(r.name, '報告.html');
+  const html = r.data.toString('utf8');
+  assert.match(html, /<title>季度報告<\/title>/); assert.match(html, /<h1[^>]*>季度報告<\/h1>/); assert.match(html, /<h2[^>]*>表格<\/h2>/);
+  assert.match(html, /<table>[\s\S]*<th[^>]*>品項<\/th>[\s\S]*<td[^>]*>香蕉<\/td>/); assert.match(html, /<pre><code class="language-js">/);
+  assert.match(html, /<img src="data:image\/png;base64,/, '本機圖片內嵌'); assert.match(html, /<img src="https:\/\/example.com\/x.png"/, '網路圖片保留網址');
+
+  await pick('input[name=mformat][value=docx]');
+  r = await convert(); assert.equal(r.name, '報告.docx');
+  assert.match(await page.textContent('#status'), /有 1 張圖片沒有放進來/);
+  const z = await JSZip.loadAsync(r.data), xml = await z.file('word/document.xml').async('string');
+  assert.match(xml, /<w:pStyle w:val="Heading1"\/>[\s\S]*?季度報告/); assert.match(xml, /<w:pStyle w:val="Heading2"\/>/);
+  assert.equal((xml.match(/<w:tbl>/g) ?? []).length, 1); assert.equal((xml.match(/<w:tr>/g) ?? []).length, 3);
+  assert.match(xml, /<w:t[^>]*>香蕉<\/w:t>/); assert.match(xml, /const 總計 = 90 \+ 240;/); assert.match(xml, /<w:numPr>/);
+  assert.ok(Object.keys(z.files).some(n => /^word\/media\/.+\.png$/.test(n)), 'Word 裡要有圖片');
+
+  await pick('input[name=mformat][value=pdf]');
+  r = await convert(); assert.equal(r.name, '報告.pdf');
+  const pdf = await PDFDocument.load(r.data); assert.ok(pdf.getPageCount() >= 1);
+  // 轉出的 PDF 再丟回來轉成 TXT，看得到標題與表格內容
+  await clear(); await add([f('報告.pdf', r.data)]); await pages(pdf.getPageCount()); await fmt('txt');
+  const t = (await convert()).data.toString();
+  for (const s of ['季度報告', '表格', '品項', '香蕉', '240', '第一項', 'const']) assert.ok(t.includes(s), `PDF 裡要有「${s}」：${t.slice(0, 300)}`);
+  assert.match(t, /香蕉\s+12\s+240/, '表格同一列的格子在同一行');
+});
+
+await test('字型 TTF → WOFF → WOFF2 → TTF，每一步都能用 FontFace 載入，字寬不變', async () => {
+  const ttf = fs.readFileSync('node_modules/pdfjs-dist/standard_fonts/LiberationSans-Regular.ttf');
+  const width = buf => page.evaluate(async b64 => {
+    const face = new FontFace('t' + Math.random().toString(36).slice(2), Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+    await face.load(); document.fonts.add(face);
+    const c = document.createElement('canvas').getContext('2d'); c.font = `40px "${face.family}"`;
+    const w = c.measureText('Hello FileKit 123').width; document.fonts.delete(face); return w;
+  }, buf.toString('base64'));
+  const base = await width(ttf);
+  await add([f('Liberation.ttf', ttf)]);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'font');
+  await page.locator('#preview .pv-font').waitFor();
+  const steps = [['woff', 'Liberation.woff', 'wOFF'], ['woff2', 'Liberation.woff2', 'wOF2']];
+  let cur = ttf;
+  for (const [k, name, magic] of steps) {
+    await pick(`input[name=ffmt][value=${k}]`);
+    const r = await convert(); assert.equal(r.name, name); assert.equal(r.data.subarray(0, 4).toString('latin1'), magic);
+    assert.ok(r.data.length < cur.length, `${k} 要比較小`);
+    assert.equal(await width(r.data), base, `${k} 字寬`);
+    cur = r.data; await clear(); await add([f(name, cur)]);
+  }
+  await pick('input[name=ffmt][value=sfnt]');
+  const back = await convert(); assert.equal(back.name, 'Liberation.ttf');
+  assert.equal(back.data.readUInt32BE(0), 0x10000); assert.equal(await width(back.data), base, 'WOFF2 → TTF 字寬');
+  // 線上版的 WOFF2 開源字型（Arimo）也能轉成 WOFF
+  await clear(); await add([f('arimo.woff2', fs.readFileSync('fonts/arimo-latin-400-normal.woff2'))]);
+  await pick('input[name=ffmt][value=woff]');
+  const w = await convert(); assert.equal(w.name, 'arimo.woff'); assert.ok(await width(w.data) > 0);
+  await pick('input[name=ffmt][value=woff2]');
+  await page.click('#go'); await status('已經是 WOFF2');
+  await clear(); await add([f('壞.ttf', Buffer.from('not a font at all'))]); await page.click('#go'); await status('這不是 TTF、OTF、WOFF 或 WOFF2 字型');
+});
+
+await test('小工具：檔案校驗碼分段讀取，與 Node crypto 相同；貼上比對顯示相符或不符', async () => {
+  const big = crypto.randomBytes(9 * 1024 * 1024 + 123);
+  const sums = Object.fromEntries([['MD5', 'md5'], ['SHA-1', 'sha1'], ['SHA-256', 'sha256'], ['SHA-512', 'sha512']].map(([k, n]) => [k, crypto.createHash(n).update(big).digest('hex')]));
+  await page.evaluate(() => {
+    window.readSizes = []; window.origArrayBuffer = Blob.prototype.arrayBuffer;
+    Blob.prototype.arrayBuffer = function () { window.readSizes.push(this.size); return window.origArrayBuffer.call(this); };
+  });
+  await page.click('.toolbtn[data-tool=hash]');
+  await page.setInputFiles('#toolpane input[type=file]', [f('大檔.bin', big)]);
+  await page.locator('#toolpane .hcard').waitFor({ timeout: 60000 });
+  const got = await page.$$eval('#toolpane .hrow', rows => Object.fromEntries(rows.map(r => [r.querySelector('.halgo').textContent, r.querySelector('.hhex').textContent])));
+  assert.deepEqual(got, sums);
+  const sizes = await page.evaluate(() => window.readSizes);
+  assert.ok(sizes.length >= 3 && Math.max(...sizes) <= 4 * 1024 * 1024, `要分段讀：${sizes}`);
+  const verdict = () => page.$eval('#toolpane .hv', n => n.firstChild?.textContent ?? '');
+  await page.fill('#toolpane .hexpect', `SHA256: ${sums['SHA-256'].toUpperCase()}`); assert.equal(await verdict(), '相符（SHA-256）');
+  await page.fill('#toolpane .hexpect', sums.MD5); assert.equal(await verdict(), '相符（MD5）');
+  await page.fill('#toolpane .hexpect', sums.MD5.replace(/^./, c => (c === '0' ? '1' : '0'))); assert.equal(await verdict(), '不符');
+  // 空檔案
+  await page.setInputFiles('#toolpane input[type=file]', [f('空.txt', Buffer.alloc(0))]);
+  await page.locator('#toolpane .hname', { hasText: '空.txt' }).waitFor();
+  assert.equal(await page.$eval('#toolpane .hcard', c => [...c.querySelectorAll('.hrow')].find(r => r.firstChild.textContent === 'SHA-256').querySelector('.hhex').textContent), crypto.createHash('sha256').digest('hex'));
+  await page.evaluate(() => { Blob.prototype.arrayBuffer = window.origArrayBuffer; });
+  await page.click('.toolbtn[data-tool=hash]'); assert.equal(await page.isHidden('#toolpane'), true, '再按一次收起來');
+});
+
+await test('小工具：產生 QR Code（PNG、SVG、大小、容錯），再讀回原文', async () => {
+  const text = 'https://jiangjie-yi.github.io/filekit/?q=百寶箱 測試 ✓';
+  await page.click('.toolbtn[data-tool=qrgen]');
+  await page.fill('#toolpane .qrin', text);
+  await page.selectOption('#qrsize', '1024'); await page.selectOption('#qrlevel', 'H');
+  await page.locator('#toolpane .qrview svg').waitFor();
+  const dl = async label => { const [d] = await Promise.all([page.waitForEvent('download'), page.click(`#toolpane button:has-text("${label}")`)]); return { name: d.suggestedFilename(), data: fs.readFileSync(await d.path()) }; };
+  const pngOut = await dl('下載 PNG'), svgOut = await dl('下載 SVG');
+  assert.match(pngOut.name, /_QR\.png$/); assert.match(svgOut.name, /_QR\.svg$/);
+  const p = await pixels(pngOut.data, 'image/png'); assert.deepEqual([p.w, p.h], [1024, 1024]);
+  assert.match(svgOut.data.toString(), /^<svg[^>]+width="1024"/);
+  await page.fill('#toolpane .qrin', 'x'.repeat(3000)); await page.locator('#toolpane .status', { hasText: '文字太長' }).waitFor();
+  assert.equal(await page.isDisabled('#toolpane button:has-text("下載 PNG")'), true);
+
+  await page.click('.toolbtn[data-tool=qrscan]');
+  for (const [name, data] of [['qr.png', pngOut.data], ['qr.svg', svgOut.data]]) {
+    await page.setInputFiles('#toolpane input[type=file]', [f(name, data)]);
+    await page.locator('#toolpane .qrlist li', { hasText: name }).locator('.qrtext').waitFor();
+    assert.equal(await page.textContent('#toolpane .qrtext'), text, `${name} 讀回原文`);
+  }
+  // 縮小、放在照片裡的 QR Code 也讀得到；沒有 QR 的圖片顯示找不到
+  const photo = Buffer.from((await page.evaluate(async b64 => {
+    const i = new Image(); i.src = 'data:image/png;base64,' + b64; await i.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: 1600, height: 1200 }), x = c.getContext('2d');
+    x.fillStyle = '#8a9'; x.fillRect(0, 0, 1600, 1200); x.drawImage(i, 500, 300, 420, 420);
+    return c.toDataURL('image/jpeg', 0.85).split(',')[1];
+  }, pngOut.data.toString('base64'))), 'base64');
+  await page.setInputFiles('#toolpane input[type=file]', [f('photo.jpg', photo)]);
+  await page.locator('#toolpane .qrlist li', { hasText: 'photo.jpg' }).locator('.qrtext').waitFor();
+  assert.equal(await page.textContent('#toolpane .qrtext'), text);
+  await page.setInputFiles('#toolpane input[type=file]', [f('red.jpg', jpg)]);
+  await page.locator('#toolpane .qrlist li', { hasText: 'red.jpg' }).getByText('沒有找到 QR Code').waitFor();
+  await page.click('#toolpane .tclose'); assert.equal(await page.isHidden('#toolpane'), true);
+});
+
+await test('編輯 Excel：Ctrl+Z／Ctrl+Y 與工具按鈕復原、重做（改格、公式列、清除各算一步，最多 100 步）', async () => {
+  await add([f('銷售.xlsx', fs.readFileSync('fixtures/sample.xlsx'))]);
+  await page.locator('#preview td[data-ref=A1]').getByText('品項').waitFor();
+  const cell = ref => page.textContent(`#preview td[data-ref=${ref}]`);
+  const undoB = '#preview button[aria-label="復原"]', redoB = '#preview button[aria-label="重做"]';
+  assert.equal(await page.isDisabled(undoB), true); assert.equal(await page.isDisabled(redoB), true);
+  const before = { C2: await cell('C2'), D6: await cell('D6'), B4: await cell('B4'), A3: await cell('A3') };
+  await page.click('#preview td[data-ref=C2]'); await page.keyboard.type('6'); await page.keyboard.press('Enter'); // 改格
+  await page.click('#preview td[data-ref=D6]'); await page.fill('.ed-formula', '=D5*2'); await page.press('.ed-formula', 'Enter'); // 公式列
+  await page.click('#preview td[data-ref=B4]'); await page.keyboard.press('Delete'); // 清除
+  await page.dblclick('#preview td[data-ref=A3]'); await page.keyboard.press('Control+A'); await page.keyboard.type('芭樂'); await page.keyboard.press('Enter');
+  assert.deepEqual([await cell('C2'), await cell('D6'), await cell('B4'), await cell('A3')], ['6', '=D5*2', '', '芭樂']);
+  assert.equal(await page.locator('#preview td.ed-changed').count(), 4);
+  await page.keyboard.press('Control+Z'); assert.equal(await cell('A3'), before.A3);
+  await page.keyboard.press('Control+Z'); assert.equal(await cell('B4'), before.B4);
+  await page.click(undoB); assert.equal(await cell('D6'), before.D6);
+  assert.equal(await page.locator('#preview td.ed-changed').count(), 1);
+  await page.keyboard.press('Control+Y'); assert.equal(await cell('D6'), '=D5*2');
+  await page.click(redoB); assert.equal(await cell('B4'), '');
+  await page.keyboard.press('Control+Shift+Z'); assert.equal(await cell('A3'), '芭樂');
+  assert.equal(await page.isDisabled(redoB), true);
+  for (let i = 0; i < 4; i++) await page.keyboard.press('Control+Z');
+  assert.deepEqual([await cell('C2'), await cell('D6'), await cell('B4'), await cell('A3')], [before.C2, before.D6, before.B4, before.A3]);
+  assert.equal(await page.locator('#preview td.ed-changed').count(), 0);
+  assert.equal(await page.isDisabled('#esave'), true, '全部復原後不算已修改');
+  // 新的修改會清掉重做；跨工作表的修改，復原時切回那張表
+  await page.keyboard.press('Control+Y'); assert.equal(await cell('C2'), '6');
+  await page.getByRole('tab', { name: '備註' }).click(); await page.locator('#preview td[data-ref=A1]').getByText('第二張表').waitFor();
+  await page.click('#preview td[data-ref=B1]'); await page.keyboard.insertText('另一張'); await page.keyboard.press('Enter');
+  assert.equal(await page.isDisabled(redoB), true);
+  await page.getByRole('tab', { name: '銷售' }).click(); await page.locator('#preview td[data-ref=A1]').getByText('品項').waitFor();
+  await page.keyboard.press('Control+Z');
+  await page.locator('#preview [role=tab][aria-selected=true]', { hasText: '備註' }).waitFor();
+  assert.equal(await cell('B1'), '');
+  await page.keyboard.press('Control+Y'); assert.equal(await cell('B1'), '另一張');
+  // 存檔內容：C2=6、B1=另一張；D6、B4 沒改
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#esave')]);
+  const z = await JSZip.loadAsync(fs.readFileSync(await d.path()));
+  const s1 = await z.file('xl/worksheets/sheet1.xml').async('string'), s2 = await z.file('xl/worksheets/sheet2.xml').async('string');
+  const c = (sx, ref) => sx.match(new RegExp(`<c r="${ref}"[^>]*?(?:/>|>.*?</c>)`))?.[0] ?? '';
+  assert.match(c(s1, 'C2'), /<v>6<\/v>/); assert.match(c(s2, 'B1'), /另一張/); assert.doesNotMatch(c(s1, 'D6'), /<f>/); assert.match(c(s1, 'B4'), /<v>80<\/v>/);
+  // 最多 100 步
+  await page.getByRole('tab', { name: '銷售' }).click(); await page.locator('#preview td[data-ref=A1]').getByText('品項').waitFor();
+  await page.click('#preview td[data-ref=E2]');
+  for (let i = 1; i <= 105; i++) { await page.keyboard.type(String(i)); await page.keyboard.press('Enter'); await page.keyboard.press('ArrowUp'); }
+  assert.equal(await cell('E2'), '105');
+  let n = 0;
+  while (!await page.isDisabled(undoB)) { await page.click(undoB); n++; assert.ok(n <= 101); }
+  assert.equal(n, 100); assert.equal(await cell('E2'), '5', '最早的 5 步已經放掉');
+});
 await lab.close();
+
+/* ---------- 3D 模型 ---------- */
+// 素材用程式產生：立方體 20 mm（ASCII STL）、四面體 30×20×10 mm（二進位 STL）、貼圖 OBJ＋MTL、ASCII FBX。
+// 轉出的檔案先直接看檔案內容（三角形數、頂點、尺寸、單位），再放回清單讀一次，確認頂點數與尺寸不變。
+const M3 = await import('./fixtures/make-3d.mjs');
+const cubeStl = M3.asciiStl(M3.CUBE, 'cube'), tetraStl = M3.binaryStl(M3.TETRA), openStl = M3.binaryStl(M3.OPEN);
+const model3 = async name => {
+  const meta = page.locator('#list li', { hasText: name }).locator('.meta');
+  await meta.filter({ hasText: /個三角面|無法|沒有/ }).first().waitFor();
+  return meta.evaluate(m => m.firstChild.textContent);
+};
+/** 預覽區下方的尺寸資訊：{ 長 × 寬 × 高: '20 × 20 × 20 mm', 三角面: '12', 頂點: '8', 體積: … } */
+const stats3 = async name => {
+  if (name) await page.locator('#list li .name', { hasText: name }).first().click();
+  await page.locator('#preview .m3stats').waitFor();
+  if (name) await page.locator('#preview header .name', { hasText: name }).waitFor();
+  return Object.fromEntries(await page.$$eval('#preview .m3row:not(.m3hint)', rows => rows.map(r => [r.querySelector('.m3k').firstChild.textContent, r.querySelector('.m3v').firstChild.textContent])));
+};
+const m3format = k => pick(`input[name=m3format][value="${k}"]`);
+const unzip3 = async data => { const z = await JSZip.loadAsync(data), out = {}; for (const e of Object.values(z.files)) if (!e.dir) out[e.name] = await e.async('nodebuffer'); return out; };
+const glbJson = b => { assert.equal(b.toString('latin1', 0, 4), 'glTF'); return JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12))); };
+const span3 = acc => acc.max.map((v, i) => +(v - acc.min[i]).toFixed(6));
+const CUBE_STATS = { '長 × 寬 × 高': '20 × 20 × 20 mm', 三角面: '12', 頂點: '8', 體積: '8 cm³（8000 mm³）' };
+const TETRA_STATS = { '長 × 寬 × 高': '30 × 20 × 10 mm', 三角面: '4', 頂點: '4', 體積: '1 cm³（1000 mm³）' };
+
+await test('3D：STL 讀入，預覽可拖曳旋轉、滾輪縮放，顯示尺寸、面數、體積', async () => {
+  await page.bringToFront(); // 前面開過別的分頁：切回來，畫面才會繼續更新
+  await add([f('立方體.stl', cubeStl), f('四面體.stl', tetraStl), f('開口.stl', openStl)]);
+  assert.match(await model3('立方體.stl'), /20 × 20 × 20 mm，12 個三角面/);
+  assert.match(await model3('四面體.stl'), /30 × 20 × 10 mm，4 個三角面/);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'm3conv', '只有模型時預設轉格式');
+  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.firstChild.textContent)), ['3D 格式互轉', '3D 轉圖片', '3D 縮放與單位換算', '壓縮']);
+  assert.equal(await page.textContent('#actions label:has(input[value=m3conv]) .a-title .i18n'), 'Convert 3D');
+  assert.ok(await page.$eval('#list li:first-child .thumb canvas', c => c.width === 96), '清單有縮圖');
+  assert.deepEqual(await stats3(), CUBE_STATS);
+  assert.deepEqual(await stats3('四面體.stl'), TETRA_STATS);
+  assert.equal((await stats3('開口.stl')).體積, '不是封閉模型，無法計算');
+  await page.locator('#preview .m3hint', { hasText: '格線每格' }).waitFor();
+  // 拖曳旋轉、滾輪縮放
+  await stats3('立方體.stl');
+  const canvas = page.locator('#preview canvas.m3canvas');
+  const view = () => canvas.getAttribute('data-view').then(v => v?.split(',').map(Number));
+  await page.waitForFunction(() => document.querySelector('#preview canvas.m3canvas')?.dataset.view);
+  await canvas.scrollIntoViewIfNeeded();
+  const [t0, p0, r0] = await view(), b = await canvas.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2 + 40, { steps: 8 }); await page.mouse.up();
+  await page.waitForFunction(t => +document.querySelector('#preview canvas.m3canvas').dataset.view.split(',')[0] !== t, t0);
+  const [t1, p1, r1] = await view();
+  assert.ok(Math.abs(t1 - t0) > .2 && Math.abs(p1 - p0) > .02 && Math.abs(r1 - r0) < 1e-3 * r0, `拖曳要旋轉：${[t0, p0, r0]} → ${[t1, p1, r1]}`);
+  // 滾輪拉遠：前面開過別的分頁後，Playwright 的 mouse.wheel 送不到畫布的滾輪處理，改在畫布上直接發出滾輪事件
+  await canvas.dispatchEvent('wheel', { deltaY: 400, deltaMode: 0, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2, bubbles: true, cancelable: true });
+  assert.ok((await view())[2] > r1 * 1.05, '滾輪要能拉遠');
+  await page.getByRole('button', { name: /重設視角/ }).click();
+  await page.waitForFunction(r => Math.abs(+document.querySelector('#preview canvas.m3canvas').dataset.view.split(',')[2] - r) < r * 1e-3, r0);
+  assert.equal(await page.locator('#preview canvas').count(), 1);
+  await page.locator('#list li .name', { hasText: '四面體.stl' }).click(); await page.locator('#preview header .name', { hasText: '四面體.stl' }).waitFor();
+  assert.equal(await page.locator('#preview canvas').count(), 1, '換檔後舊的畫布要拿掉');
+});
+
+await test('3D 格式互轉：STL → STL（二進位、ASCII）、OBJ、GLB、glTF、PLY、3MF，讀回來頂點數與尺寸不變', async () => {
+  const out = {};
+  for (const [k, ascii] of [['stl', false], ['stl', true], ['obj'], ['glb'], ['gltf'], ['ply'], ['3mf']]) {
+    await add([f('立方體.stl', cubeStl), f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+    await act('m3conv'); await m3format(k);
+    if (k === 'stl') await page.selectOption('#m3stl', ascii ? 'ascii' : 'binary');
+    const r = await convert();
+    assert.equal(r.name, `立方體_${k === 'gltf' ? 'glTF' : k.toUpperCase()}.zip`);
+    out[k + (ascii ? '-ascii' : '')] = await unzip3(r.data);
+    if (ascii) await page.selectOption('#m3stl', 'binary');
+    await clear();
+  }
+  const stl = out.stl, asc = out['stl-ascii'];
+  assert.deepEqual(Object.keys(stl).sort(), ['四面體_轉檔.stl', '立方體_轉檔.stl']);
+  assert.equal(stl['立方體_轉檔.stl'].readUInt32LE(80), 12); assert.equal(stl['四面體_轉檔.stl'].length, 84 + 4 * 50);
+  assert.equal(asc['立方體_轉檔.stl'].toString().match(/facet normal/g).length, 12); assert.match(asc['立方體_轉檔.stl'].toString(), /^solid/);
+  const obj = out.obj['立方體.obj'].toString();
+  assert.deepEqual(Object.keys(out.obj).sort(), ['四面體.mtl', '四面體.obj', '立方體.mtl', '立方體.obj']);
+  assert.match(obj, /^mtllib 立方體\.mtl$/m); assert.equal(obj.match(/^f /gm).length, 12);
+  // glTF：Y 朝上、公尺
+  for (const k of ['glb', 'gltf']) {
+    const json = k === 'glb' ? glbJson(out.glb['四面體.glb']) : JSON.parse(out.gltf['四面體.gltf']);
+    const pos = json.accessors[json.meshes[0].primitives[0].attributes.POSITION];
+    assert.deepEqual(span3(pos), [.03, .01, .02], `${k} 的大小（公尺、Y 朝上）`);
+  }
+  assert.match(out.ply['立方體.ply'].toString('latin1', 0, 300), /format binary_little_endian[\s\S]*element face 12/);
+  const model = (await unzip3(out['3mf']['四面體.3mf']))['3D/3dmodel.model'].toString();
+  assert.match(model, /<model unit="millimeter"/);
+  assert.equal(model.match(/<vertex /g).length, 4); assert.equal(model.match(/<triangle /g).length, 4);
+  assert.deepEqual([...model.matchAll(/x="([\d.]+)"/g)].map(m => +m[1]).sort((a, b) => a - b), [0, 0, 0, 30]);
+  // 每一種讀回來
+  for (const [k, files] of Object.entries(out)) {
+    for (const [want, base] of [[CUBE_STATS, '立方體'], [TETRA_STATS, '四面體']]) {
+      const main = Object.keys(files).find(n => n.startsWith(base) && !/\.mtl$/.test(n));
+      await add(Object.entries(files).filter(([n]) => n.startsWith(base)).map(([n, b]) => f(n, b)));
+      await model3(main);
+      const got = await stats3(main);
+      assert.deepEqual(got, want, `${k} 的 ${main} 讀回來`);
+      await clear();
+    }
+  }
+});
+
+await test('3D：OBJ 連同 MTL 與貼圖轉成 GLB、OBJ；FBX 可讀入轉出，但不能輸出', async () => {
+  const { obj, mtl } = M3.texturedObj();
+  await add([f('box.obj', obj), f('box.mtl', mtl), f('wood.png', png)]);
+  assert.match(await model3('box.obj'), /10 × 10 × 10 mm，12 個三角面$/);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'm3conv', '模型連同貼圖：預設轉格式');
+  await m3format('glb');
+  const glb = await convert(); assert.equal(glb.name, 'box.glb');
+  const json = glbJson(glb.data);
+  assert.equal(json.images?.length, 1, 'GLB 要帶著貼圖'); assert.ok(json.materials[0].pbrMetallicRoughness.baseColorTexture, '材質要用到貼圖');
+  await m3format('obj');
+  const back = await unzip3((await convert()).data);
+  assert.deepEqual(Object.keys(back).sort(), ['box_轉檔.mtl', 'box_轉檔.obj', 'box_轉檔_mat1.png']);
+  assert.match(back['box_轉檔.mtl'].toString(), /map_Kd box_轉檔_mat1\.png/);
+  assert.equal(back['box_轉檔.obj'].toString().match(/^vt /gm).length > 0, true);
+  const tex = await pixels(back['box_轉檔_mat1.png'], 'image/png', [[.25, .5], [.75, .5]]);
+  assert.deepEqual([tex.w, tex.h], [400, 200]); sameColor(tex.at[0].slice(0, 3), [255, 0, 0], '貼圖左半'); sameColor(tex.at[1].slice(0, 3), [0, 0, 255], '貼圖右半');
+  // 少了 MTL 也能讀，清單提醒缺什麼
+  await clear(); await add([f('box.obj', obj)]);
+  assert.match(await model3('box.obj'), /缺少 box\.mtl/);
+  // FBX：讀入、量尺寸、轉成 STL；輸出格式沒有 FBX
+  await clear(); await add([f('方塊.fbx', M3.cubeFbx())]);
+  assert.match(await model3('方塊.fbx'), /20 × 20 × 20 mm，12 個三角面/);
+  assert.deepEqual(await stats3(), CUBE_STATS);
+  assert.deepEqual(await page.$$eval('input[name=m3format]', n => n.map(i => i.value)), ['stl', 'obj', 'glb', 'gltf', 'ply', '3mf']);
+  await m3format('stl'); const s = await convert();
+  assert.equal(s.name, '方塊.stl'); assert.equal(s.data.readUInt32LE(80), 12);
+  // 壞檔
+  await clear(); await add([f('壞掉.stl', Buffer.from('solid x\nnot a model')), f('壞掉.glb', Buffer.from('nope'))]);
+  for (const n of ['壞掉.stl', '壞掉.glb']) assert.match(await model3(n), /無法讀取|沒有可以顯示的模型/);
+});
+
+await test('3D 縮放與單位換算：等比放大、mm → inch、inch → mm，3MF 寫上單位', async () => {
+  await add([f('立方體.stl', cubeStl), f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+  await act('m3size');
+  assert.equal(await page.isVisible('#m3scale'), true); assert.equal(await page.isVisible('#m3views'), false);
+  await page.fill('#m3scale', '250'); await page.selectOption('#m3unit', 'none'); await m3format('stl');
+  const big = await unzip3((await convert()).data);
+  assert.deepEqual(Object.keys(big).sort(), ['四面體_250%.stl', '立方體_250%.stl']);
+  await status('立方體.stl：20 × 20 × 20 → 50 × 50 × 50 mm');
+  await clear(); await add([f('x.stl', big['四面體_250%.stl'])]); await model3('x.stl');
+  assert.equal((await stats3())['長 × 寬 × 高'], '75 × 50 × 25 mm');
+  // mm → inch：STL 只換數字；3MF 標成 inch，讀回來仍是 20 mm
+  await clear(); await add([f('立方體.stl', cubeStl)]); await model3('立方體.stl');
+  await act('m3size'); await page.fill('#m3scale', '100'); await page.selectOption('#m3unit', 'mm2in');
+  await m3format('3mf'); const inch3mf = await convert(); assert.equal(inch3mf.name, '立方體_inch.3mf');
+  const model = (await unzip3(inch3mf.data))['3D/3dmodel.model'].toString();
+  assert.match(model, /<model unit="inch"/); assert.ok(model.includes('x="0.787402"'), '20 mm = 0.787402 inch');
+  await m3format('stl'); const inchStl = await convert();
+  await clear(); await add([f('a.3mf', inch3mf.data), f('b.stl', inchStl.data)]);
+  await model3('a.3mf'); await model3('b.stl');
+  assert.equal((await stats3('a.3mf'))['長 × 寬 × 高'], '20 × 20 × 20 mm');
+  assert.equal((await stats3('b.stl'))['長 × 寬 × 高'], '0.7874 × 0.7874 × 0.7874 mm');
+  // inch → mm
+  await clear(); await add([f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+  await act('m3size'); await page.selectOption('#m3unit', 'in2mm'); await m3format('ply');
+  const mm = await convert(); assert.equal(mm.name, '四面體_mm.ply');
+  await clear(); await add([f('mm.ply', mm.data)]); await model3('mm.ply');
+  assert.deepEqual(await stats3(), { '長 × 寬 × 高': '762 × 508 × 254 mm', 三角面: '4', 頂點: '4', 體積: '16387.1 cm³（16387064 mm³）' });
+  // 比例打錯
+  await act('m3size'); await page.selectOption('#m3unit', 'none'); await page.fill('#m3scale', '0');
+  await page.click('#go'); await status('縮放比例要大於 0');
+  await page.fill('#m3scale', '100');
+});
+
+await test('3D 轉圖片：正面、側面、上方、等角 PNG 不是空白，可透明背景，也能放進 PDF', async () => {
+  await add([f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+  await act('m3img');
+  for (const v of ['front', 'side', 'top', 'iso']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (!i.checked) i.click(); });
+  await page.selectOption('#m3bg', 'white'); await page.selectOption('#m3px', '512'); await page.selectOption('#m3out', 'png');
+  const r = await convert(); assert.equal(r.name, '四面體_圖片.zip');
+  const shots = await unzip3(r.data);
+  assert.deepEqual(Object.keys(shots).sort(), ['四面體_上方.png', '四面體_側面.png', '四面體_正面.png', '四面體_等角.png'].sort());
+  // 數出不是背景的像素：模型要佔畫面一大塊，但不能整張都是
+  const look = (data, n = 512) => page.evaluate(async ([b, n]) => {
+    const i = new Image(); i.src = `data:image/png;base64,${b}`; await i.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), x = c.getContext('2d');
+    x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data, bg = [...d.slice(0, 4)];
+    let ink = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - bg[0]) + Math.abs(d[k + 1] - bg[1]) + Math.abs(d[k + 2] - bg[2]) + Math.abs(d[k + 3] - bg[3]) > 30) ink++;
+    return { w: i.width, h: i.height, bg, part: ink / (c.width * c.height) };
+  }, [data.toString('base64'), n]);
+  const seen = {};
+  for (const [n, b] of Object.entries(shots)) {
+    const p = seen[n] = await look(b);
+    assert.deepEqual([p.w, p.h], [512, 512]); assert.deepEqual(p.bg, [255, 255, 255, 255], `${n} 白底`);
+    assert.ok(p.part > .1 && p.part < .9, `${n} 不是空白：${p.part}`);
+  }
+  // 四面體從正面看是直角三角形（30×10），從上面看是 30×20：佔的面積不同
+  assert.ok(Math.abs(seen['四面體_正面.png'].part - seen['四面體_上方.png'].part) > .02, '不同角度畫面不同');
+  // 透明背景、只要一個角度
+  for (const v of ['front', 'side', 'top']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (i.checked) i.click(); });
+  await page.selectOption('#m3bg', 'clear');
+  const one = await convert(); assert.equal(one.name, '四面體_等角.png');
+  const t = await look(one.data); assert.equal(t.bg[3], 0, '透明背景'); assert.ok(t.part > .1);
+  // 放進 PDF：每個角度一頁
+  for (const v of ['front', 'side', 'top']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (!i.checked) i.click(); });
+  await page.selectOption('#m3bg', 'white'); await page.selectOption('#m3out', 'pdf');
+  const pdf = await convert(); assert.equal(pdf.name, '四面體.pdf');
+  assert.equal((await PDFDocument.load(pdf.data)).getPageCount(), 4);
+  // 沒勾角度
+  for (const v of ['front', 'side', 'top', 'iso']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (i.checked) i.click(); });
+  await page.click('#go'); await status('請至少勾選一個角度');
+  for (const v of ['front', 'side', 'top', 'iso']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (!i.checked) i.click(); });
+  await page.selectOption('#m3out', 'png');
+});
+
 assert.deepEqual(requests, [], '不應有任何網路連線');
 console.log('網路連線 0；主控台訊息：', errors.map(e => e.split('\n')[0]));
 await browser.close();

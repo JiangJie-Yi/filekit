@@ -120,7 +120,71 @@ const icons = {
     fill: '<path d="M6 16 L42 15.5 L42.5 39 L6.5 39.5 Z"/>',
     line: '<path d="M6 16 Q24 15.5 42 15.5 Q42.3 27 42.5 39 Q24 39.5 6.5 39.5 Q6.2 28 6 16 Z"/><path d="M16 15.8 L19 10 L29 9.8 L32 15.6"/><circle cx="24" cy="27.5" r="7"/><path d="M36 21 L38 21"/>',
   },
+  // 3D 格式互轉：方塊，下面一個轉過去的箭頭
+  m3conv: {
+    fill: '<path d="M22 6 L35.5 13.2 L35.5 28.8 L22 36 L8.5 28.8 L8.5 13.2 Z"/>',
+    line: '<path d="M22 6 Q29 9.5 35.5 13.2 Q35.7 21 35.5 28.8 Q29 32.6 22 36 Q15 32.6 8.5 28.8 Q8.3 21 8.5 13.2 Q15 9.5 22 6 Z"/><path d="M8.8 13.4 L22 20.6 L35.2 13.4"/><path d="M22 20.6 L22 35.6"/><path d="M8 41 Q24 47 40.5 40.5"/><path d="M35.5 38.2 L40.8 40.4 L37.6 45"/>',
+  },
+  // 3D 轉圖片：畫框裡一個方塊
+  m3img: {
+    fill: '<path d="M24 12.5 L33.5 17.6 L33.5 28.6 L24 33.7 L14.5 28.6 L14.5 17.6 Z"/>',
+    line: '<path d="M6 8 Q24 7.5 42 8 Q42.4 24 42 40 Q24 40.5 6 40 Q5.6 24 6 8 Z"/><path d="M24 12.5 L33.5 17.6 L33.5 28.6 L24 33.7 L14.5 28.6 L14.5 17.6 Z"/><path d="M14.8 17.8 L24 22.8 L33.2 17.8"/><path d="M24 22.8 L24 33.4"/>',
+  },
+  // 3D 縮放：方塊下面一把尺
+  m3size: {
+    fill: '<path d="M24 3.5 L36 10 L36 23.5 L24 30 L12 23.5 L12 10 Z"/>',
+    line: '<path d="M24 3.5 Q30 6.6 36 10 Q36.2 17 36 23.5 Q30 27 24 30 Q18 27 12 23.5 Q11.8 17 12 10 Q18 6.6 24 3.5 Z"/><path d="M12.3 10.2 L24 16.6 L35.7 10.2"/><path d="M24 16.6 L24 29.7"/><path d="M5 36 Q24 35.6 43 35.6 L43 43.6 Q24 43.8 5 44 Z"/><path d="M11 36 L11 39.6 M17 35.9 L17 38.4 M23 35.8 L23 39.6 M29 35.7 L29 38.4 M35 35.7 L35 39.6"/>',
+  },
 };
+// 進階 PDF 的動作圖示
+const PAGE = 'M12 8 Q22 7.6 30 8 L37 15 Q37.3 28 37 41 Q24 41.4 12.5 41 Q12.2 25 12 8 Z';
+Object.assign(icons, {
+  // 壓縮 PDF：上下兩個箭頭把紙往中間壓
+  compress: {
+    fill: '<path d="M13 15 L35 14.6 L35.4 33 L13.4 33.4 Z"/>',
+    line: '<path d="M13 15 Q24 14.5 35 14.6 Q35.3 24 35.4 33 Q24 33.6 13.4 33.4 Q13.1 24 13 15 Z"/><path d="M18 21.5 L30 21.3"/><path d="M18 27 L26 26.9"/><path d="M24 2.5 L24 10"/><path d="M20.4 6.8 L24 10.4 L27.6 6.8"/><path d="M24 45.5 L24 38"/><path d="M20.4 41.2 L24 37.6 L27.6 41.2"/>',
+  },
+  // 加上密碼：鎖上的鎖頭
+  protect: {
+    fill: '<path d="M11 22 L37 21.6 L37.5 43 L11.5 43.4 Z"/>',
+    line: '<path d="M11 22 Q24 21.4 37 21.6 Q37.4 32 37.5 43 Q24 43.6 11.5 43.4 Q11.2 33 11 22 Z"/><path d="M16.5 21.8 L16.5 14.5 Q16.5 5.5 24 5.5 Q31.5 5.5 31.5 14.5 L31.5 21.7"/><circle cx="24" cy="30.5" r="2.6"/><path d="M24 33 L24 37.5"/>',
+  },
+  // 移除密碼：打開的鎖頭
+  unprotect: {
+    fill: '<path d="M11 24 L37 23.6 L37.5 44 L11.5 44.4 Z"/>',
+    line: '<path d="M11 24 Q24 23.4 37 23.6 Q37.4 34 37.5 44 Q24 44.6 11.5 44.4 Q11.2 35 11 24 Z"/><path d="M16.5 23.8 L16.5 12.5 Q16.5 3.5 24 3.5 Q31.2 3.5 31.5 11.5 L31.6 14"/><circle cx="24" cy="32.5" r="2.6"/><path d="M24 35 L24 39.5"/>',
+  },
+  // 浮水印：紙上淡淡的一滴水
+  watermark: {
+    fill: '<path d="M24 16 Q31.5 25.5 31.5 30.5 Q31.5 37.5 24 37.5 Q16.5 37.5 16.5 30.5 Q16.5 25.5 24 16 Z"/>',
+    line: `<path d="${PAGE}"/><path d="M30 8.3 L30.2 15 L36.8 15"/><path d="M24 16 Q31.5 25.5 31.5 30.5 Q31.5 37.5 24 37.5 Q16.5 37.5 16.5 30.5 Q16.5 25.5 24 16 Z"/><path d="M20.5 31 Q21 34 24 34.3"/>`,
+  },
+  // 加頁碼：紙張下方的號碼牌
+  pagenum: {
+    fill: '<path d="M16 31 L32 30.7 L32.3 44.5 L16.3 44.8 Z"/>',
+    line: `<path d="M12 4 Q22 3.6 30 4 L37 11 Q37.3 22 37 33"/><path d="M12 4 Q12.1 18 12.4 33"/><path d="M30 4.3 L30.2 11 L36.8 11"/><path d="M17.5 13 L30 12.8"/><path d="M17.5 19 L27 18.9"/><path d="M16 31 Q24 30.6 32 30.7 Q32.2 38 32.3 44.5 Q24 45 16.3 44.8 Q16.1 38 16 31 Z"/><path d="M22 35 L24.6 33.6 L24.6 41.5"/>`,
+  },
+  // 簽名：鋼筆寫出一道簽名
+  sign: {
+    fill: '<path d="M25 25 L38 8 L44 13 L30.5 30 Z"/>',
+    line: '<path d="M25 25 L38 8 Q41.5 7.5 44 13 L30.5 30 L24 32 Z"/><path d="M35 12 L41 17"/><path d="M4 41 Q8 33 11.5 39.5 Q14.5 45 18 38.5 Q20 35 22.5 40 Q25 43.5 28 40"/><path d="M4 45.5 L44 45"/>',
+  },
+  // 取出圖片：照片往外跳出一個箭頭
+  images: {
+    fill: '<circle cx="18" cy="23" r="3.4"/><path d="M9 39 L17.5 29.5 L23 35 L28 30 L35 39 Z"/>',
+    line: '<path d="M6 15 Q20 14.5 34 14.8 Q34.3 28 34.5 42 Q20 42.5 6.4 42.4 Q6.1 29 6 15 Z"/><path d="M27 21 L44 4.5"/><path d="M34.5 4.2 L44.2 4.3 L44.2 14"/>',
+  },
+  // 填寫表單：板夾上的勾選框
+  form: {
+    fill: '<path d="M14.5 17 L20.5 16.8 L20.7 23 L14.7 23.2 Z"/><path d="M14.5 29 L20.5 28.8 L20.7 35 L14.7 35.2 Z"/>',
+    line: '<path d="M9 8 Q24 7.4 39 8 Q39.4 26 39 44 Q24 44.6 9.4 44 Q9.1 26 9 8 Z"/><path d="M18 4.5 L30 4.4 L30.2 11 L18.2 11.1 Z"/><path d="M14.5 17 L20.5 16.8 L20.7 23 L14.7 23.2 Z"/><path d="M15.8 19.8 L17.5 21.5 L22.5 15.5"/><path d="M14.5 29 L20.5 28.8 L20.7 35 L14.7 35.2 Z"/><path d="M25 20.5 L34 20.3"/><path d="M25 32.5 L32 32.4"/>',
+  },
+  // 文字辨識：放大鏡掃過一段文字
+  ocr: {
+    fill: '<circle cx="27" cy="25" r="9"/>',
+    line: '<path d="M5 12 L5 5.5 L11.5 5.3"/><path d="M36.5 5.3 L43 5.5 L43 12"/><path d="M5 36 L5 42.5 L11.5 42.7"/><path d="M10 16 L22 15.8"/><path d="M10 23 L16 22.9"/><path d="M10 30 L17 29.9"/><circle cx="27" cy="25" r="9"/><path d="M33.5 31.5 L43 41"/>',
+  },
+});
 const P = '0 0 120 96';
 const peek = {
   fill: fill(P, '<path d="M34 12 L72 12 L84 24 L84 82 L34 82 Z"/>'),
@@ -163,6 +227,50 @@ const rules = [
   `.pv-empty::after { --m: ${url(peek.line)}; background: var(--soft); order: -1; margin-top: -134px; }`,
   '.preview .pv-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; }',
 ];
+
+/* ---------- 資料轉換與小工具：動作圖示與「小工具」按鈕 ---------- */
+const dataIcons = {
+  // 表格互轉：試算表加上來回的箭頭
+  table: {
+    fill: '<path d="M6 9 L33 8.5 L33.5 38 L6.5 38.5 Z"/>',
+    line: '<path d="M6 9 Q19.5 8.6 33 8.5 Q33.3 23 33.5 38 Q20 38.4 6.5 38.5 Q6.2 24 6 9 Z"/><path d="M6.2 17 L33.2 16.6"/><path d="M6.3 27.5 L33.3 27.2"/><path d="M16 9 L16.3 38.3"/><path d="M38 14 L44.5 14"/><path d="M41.5 11 L44.5 14 L41.5 17"/><path d="M44.5 33.5 L38 33.5"/><path d="M41 30.5 L38 33.5 L41 36.5"/>',
+  },
+  // Markdown：紙上的 M 與往下的箭頭
+  md: {
+    fill: '<path d="M6 12 L42 11.5 L42.5 37 L6.5 37.5 Z"/>',
+    line: '<path d="M6 12 Q24 11.6 42 11.5 Q42.3 24 42.5 37 Q24 37.4 6.5 37.5 Q6.2 25 6 12 Z"/><path d="M13 31 L13 18.5 L18.5 25 L24 18.5 L24 31"/><path d="M33 18.5 L33 30.5"/><path d="M29 26.5 L33 30.8 L37 26.5"/>',
+  },
+  // 字型：大寫 A 旁邊一個小寫 a
+  font: {
+    fill: '<path d="M10.5 40 L19 13 L27.5 40 Z"/>',
+    line: '<path d="M7 41 L19 8 L31 41"/><path d="M11.5 29.5 L26.5 29.5"/><circle cx="37" cy="35" r="5"/><path d="M42.2 28.5 L42.2 41"/>',
+  },
+};
+const toolIcons = {
+  // 校驗碼：文件上的 # 號
+  hash: {
+    fill: '<path d="M11 6 L30 5.5 L38.5 14 L38 43 L11.5 43 Z"/>',
+    line: '<path d="M11 6 Q20 5.6 30 5.5 L38.5 14 Q38.3 28 38 43 Q25 43.3 11.5 43 Q11.2 25 11 6 Z"/><path d="M30 5.8 L30.2 14 L38.3 14"/><path d="M21 20 L18.5 37"/><path d="M29 20 L26.5 37"/><path d="M16 25.5 L32 25.5"/><path d="M15 31.5 L31 31.5"/>',
+  },
+  // QR Code 產生：三個定位方塊與幾個小格
+  qrgen: {
+    fill: '<path d="M9.5 9.5 L15 9.5 L15 15 L9.5 15 Z M33 9.5 L38.5 9.5 L38.5 15 L33 15 Z M9.5 33 L15 33 L15 38.5 L9.5 38.5 Z M32 32 L37 32 L37 37 L32 37 Z"/>',
+    line: '<path d="M5.5 5.5 L19 5.5 L19 19 L5.5 19 Z"/><path d="M29 5.5 L42.5 5.5 L42.5 19 L29 19 Z"/><path d="M5.5 29 L19 29 L19 42.5 L5.5 42.5 Z"/><path d="M29 29 L29 42.5"/><path d="M42.5 29 L42.5 42.5 L36 42.5"/><path d="M24 6 L24 13"/><path d="M24 20 L24 26 L6 26"/>',
+  },
+  // QR Code 讀取：掃描框與中間的掃描線
+  qrscan: {
+    fill: '<path d="M13 13 L21 13 L21 21 L13 21 Z M27 13 L35 13 L35 21 L27 21 Z M13 27 L21 27 L21 35 L13 35 Z M28 28 L34 28 L34 34 L28 34 Z"/>',
+    line: '<path d="M5 15 L5 5 L15 5"/><path d="M33 5 L43 5 L43 15"/><path d="M43 33 L43 43 L33 43"/><path d="M15 43 L5 43 L5 33"/><path d="M3 24 L45 24"/>',
+  },
+};
+rules.push(
+  ...Object.entries(dataIcons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),
+  '.toolbtn::before, .toolbtn::after { content: ""; position: absolute; left: 12px; top: 50%; width: 40px; height: 40px; translate: 0 -50%; pointer-events: none; mask: var(--m) center / contain no-repeat; }',
+  '.toolbtn::before { --m: var(--f); background: var(--art-soft); translate: 2px calc(-50% + 2px); }',
+  '.toolbtn::after { --m: var(--l); background: var(--ink); }',
+  '.toolbtn[aria-expanded=true]::before { background: var(--art-main); }',
+  ...Object.entries(toolIcons).map(([k, v]) => `.toolbtn[data-tool="${k}"] { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),
+);
 
 out('art.css', rules.join('\n') + '\n');
 out('art-hero.svg', hero.replace(/\n\s*/g, '') + '\n');
