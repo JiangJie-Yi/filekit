@@ -73,6 +73,14 @@ export async function showPreview({ file, name, doc, meta }) {
       const url = URL.createObjectURL(file);
       cleanup.push(() => URL.revokeObjectURL(url));
       body.append(el('img', { className: 'pv-img', src: url, alt: name }));
+    } else if (/\.(mp4|m4v|mov|webm|mkv|mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i.test(name)) {
+      // 影音（例如解壓縮出來的檔案）：直接播放；要轉檔或剪輯請放回清單
+      const url = URL.createObjectURL(file);
+      const player = el(/\.(mp4|m4v|mov|webm|mkv)$/i.test(name) ? 'video' : 'audio', { className: 'pv-media', src: url, controls: true, preload: 'metadata' });
+      player.setAttribute('aria-label', `${name} 播放器`);
+      player.onerror = () => { if (my === token) body.replaceChildren(el('p', { className: 'pv-empty', textContent: '瀏覽器無法播放這個檔案' })); };
+      cleanup.push(() => { player.pause(); player.removeAttribute('src'); player.load(); URL.revokeObjectURL(url); });
+      body.append(player);
     } else if (/\.docx$/i.test(name)) {
       const box = el('div', { className: 'pv-docx' }), style = el('div');
       body.append(style, box);
