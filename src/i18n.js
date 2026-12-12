@@ -214,6 +214,7 @@ for (const [zh, e] of Object.entries({
   '瀏覽器無法編成這個格式': 'The browser can’t encode this format', '瀏覽器無法解開這個檔案的編碼': 'The browser can’t decode this file',
   '這個檔案無法轉成這個格式': 'This file can’t be converted to this format', '這個檔案沒有影像': 'This file has no video',
   '這個時間點沒有畫面': 'No frame at this time', '無法存成圖片': 'Can’t save as an image',
+  '瀏覽器無法播放這個檔案': 'The browser can’t play this file',
 })) EN.set(zh, e);
 PATTERNS.splice(PATTERNS.length - 1, 0, // 放在最後那條「名稱：訊息」之前
   [/^轉換中 (\d+)%$/, m => `Converting ${m[1]}%`],

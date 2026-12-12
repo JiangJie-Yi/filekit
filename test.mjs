@@ -793,6 +793,20 @@ await test('影音：進度條與停止', async () => {
   assert.equal(await page.isHidden('#bar'), true);
   await vformat('mp4'); await page.selectOption('#vqual', 'medium');
 });
+await test('解壓縮出來的影片、音檔可以直接預覽播放', async () => {
+  const z = new JSZip(); z.file('影音/素材.mp4', sampleMp4); z.file('影音/鈴聲.wav', sampleWav); z.file('影音/壞掉.mp4', Buffer.from('not a video'));
+  await add([f('影音.zip', await z.generateAsync({ type: 'nodebuffer' }))]);
+  await page.click('#go'); await page.getByText('解出 3 個檔案').waitFor();
+  const ready = sel => page.waitForFunction(sel => { const m = document.querySelector(sel); return m && m.readyState >= 1 && m.duration > 0; }, sel);
+  await page.getByTitle('預覽 影音/素材.mp4').click(); await ready('#preview video.pv-media');
+  const v = await page.$eval('#preview video.pv-media', m => [m.duration, m.videoWidth, m.videoHeight]);
+  near(v[0], 4, .15, '影片長度'); assert.deepEqual(v.slice(1), [640, 480]);
+  assert.ok(await page.$eval('#preview video.pv-media', m => { m.muted = true; return m.play().then(() => new Promise(r => setTimeout(r, 300))).then(() => m.currentTime > 0); }), '影片要能播放');
+  await page.getByTitle('預覽 影音/鈴聲.wav').click(); await ready('#preview audio.pv-media');
+  near(await page.$eval('#preview audio.pv-media', m => m.duration), 3, .05, '音檔長度');
+  assert.equal(await page.locator('#preview video').count(), 0, '換檔後舊的播放器要拿掉');
+  await page.getByTitle('預覽 影音/壞掉.mp4').click(); await page.locator('#preview .pv-empty', { hasText: '瀏覽器無法播放這個檔案' }).waitFor();
+});
 await lab.close();
 assert.deepEqual(requests, [], '不應有任何網路連線');
 console.log('網路連線 0；主控台訊息：', errors.map(e => e.split('\n')[0]));
