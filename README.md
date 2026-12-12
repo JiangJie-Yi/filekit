@@ -14,6 +14,10 @@
 - **右邊預覽**：PDF、圖片、Word、TXT、影片、音檔
 - **編輯 Word、Excel**：點 .docx 直接改字，點 .xlsx 改儲存格數字、文字或公式；格式、圖片、表格原樣保留，存成新檔下載
 - **舊版 .doc、.xls**：可預覽、編輯、轉 PDF，或轉成新版 .docx、.xlsx（.doc 只讀出文字與表格）
+- **表格資料互轉**：CSV、Excel、JSON 互轉；CSV 自動判斷編碼（UTF-8、Big5）與分隔符號，輸出可加 BOM 讓 Excel 正確顯示中文
+- **Markdown 轉換**：轉成 PDF、Word、HTML，含標題、清單、表格、程式碼區塊與圖片
+- **字型格式轉換**：TTF／OTF、WOFF、WOFF2 互轉（TTF 與 OTF 的外框格式不同，彼此無法互換）
+- **小工具**（拖放區下方，不用先加入檔案）：檔案校驗碼（MD5、SHA-1、SHA-256、SHA-512，可貼上比對）、QR Code 產生（PNG、SVG）與讀取
 
 線上使用：https://jiangjie-yi.github.io/filekit/
 

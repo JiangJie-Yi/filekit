@@ -159,6 +159,50 @@ const rules = [
   '.preview .pv-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; }',
 ];
 
+/* ---------- 資料轉換與小工具：動作圖示與「小工具」按鈕 ---------- */
+const dataIcons = {
+  // 表格互轉：試算表加上來回的箭頭
+  table: {
+    fill: '<path d="M6 9 L33 8.5 L33.5 38 L6.5 38.5 Z"/>',
+    line: '<path d="M6 9 Q19.5 8.6 33 8.5 Q33.3 23 33.5 38 Q20 38.4 6.5 38.5 Q6.2 24 6 9 Z"/><path d="M6.2 17 L33.2 16.6"/><path d="M6.3 27.5 L33.3 27.2"/><path d="M16 9 L16.3 38.3"/><path d="M38 14 L44.5 14"/><path d="M41.5 11 L44.5 14 L41.5 17"/><path d="M44.5 33.5 L38 33.5"/><path d="M41 30.5 L38 33.5 L41 36.5"/>',
+  },
+  // Markdown：紙上的 M 與往下的箭頭
+  md: {
+    fill: '<path d="M6 12 L42 11.5 L42.5 37 L6.5 37.5 Z"/>',
+    line: '<path d="M6 12 Q24 11.6 42 11.5 Q42.3 24 42.5 37 Q24 37.4 6.5 37.5 Q6.2 25 6 12 Z"/><path d="M13 31 L13 18.5 L18.5 25 L24 18.5 L24 31"/><path d="M33 18.5 L33 30.5"/><path d="M29 26.5 L33 30.8 L37 26.5"/>',
+  },
+  // 字型：大寫 A 旁邊一個小寫 a
+  font: {
+    fill: '<path d="M10.5 40 L19 13 L27.5 40 Z"/>',
+    line: '<path d="M7 41 L19 8 L31 41"/><path d="M11.5 29.5 L26.5 29.5"/><circle cx="37" cy="35" r="5"/><path d="M42.2 28.5 L42.2 41"/>',
+  },
+};
+const toolIcons = {
+  // 校驗碼：文件上的 # 號
+  hash: {
+    fill: '<path d="M11 6 L30 5.5 L38.5 14 L38 43 L11.5 43 Z"/>',
+    line: '<path d="M11 6 Q20 5.6 30 5.5 L38.5 14 Q38.3 28 38 43 Q25 43.3 11.5 43 Q11.2 25 11 6 Z"/><path d="M30 5.8 L30.2 14 L38.3 14"/><path d="M21 20 L18.5 37"/><path d="M29 20 L26.5 37"/><path d="M16 25.5 L32 25.5"/><path d="M15 31.5 L31 31.5"/>',
+  },
+  // QR Code 產生：三個定位方塊與幾個小格
+  qrgen: {
+    fill: '<path d="M9.5 9.5 L15 9.5 L15 15 L9.5 15 Z M33 9.5 L38.5 9.5 L38.5 15 L33 15 Z M9.5 33 L15 33 L15 38.5 L9.5 38.5 Z M32 32 L37 32 L37 37 L32 37 Z"/>',
+    line: '<path d="M5.5 5.5 L19 5.5 L19 19 L5.5 19 Z"/><path d="M29 5.5 L42.5 5.5 L42.5 19 L29 19 Z"/><path d="M5.5 29 L19 29 L19 42.5 L5.5 42.5 Z"/><path d="M29 29 L29 42.5"/><path d="M42.5 29 L42.5 42.5 L36 42.5"/><path d="M24 6 L24 13"/><path d="M24 20 L24 26 L6 26"/>',
+  },
+  // QR Code 讀取：掃描框與中間的掃描線
+  qrscan: {
+    fill: '<path d="M13 13 L21 13 L21 21 L13 21 Z M27 13 L35 13 L35 21 L27 21 Z M13 27 L21 27 L21 35 L13 35 Z M28 28 L34 28 L34 34 L28 34 Z"/>',
+    line: '<path d="M5 15 L5 5 L15 5"/><path d="M33 5 L43 5 L43 15"/><path d="M43 33 L43 43 L33 43"/><path d="M15 43 L5 43 L5 33"/><path d="M3 24 L45 24"/>',
+  },
+};
+rules.push(
+  ...Object.entries(dataIcons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),
+  '.toolbtn::before, .toolbtn::after { content: ""; position: absolute; left: 12px; top: 50%; width: 40px; height: 40px; translate: 0 -50%; pointer-events: none; mask: var(--m) center / contain no-repeat; }',
+  '.toolbtn::before { --m: var(--f); background: var(--art-soft); translate: 2px calc(-50% + 2px); }',
+  '.toolbtn::after { --m: var(--l); background: var(--ink); }',
+  '.toolbtn[aria-expanded=true]::before { background: var(--art-main); }',
+  ...Object.entries(toolIcons).map(([k, v]) => `.toolbtn[data-tool="${k}"] { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),
+);
+
 out('art.css', rules.join('\n') + '\n');
 out('art-hero.svg', hero.replace(/\n\s*/g, '') + '\n');
 out('art-logo.svg', logo.replace(/\n\s*/g, '') + '\n');
