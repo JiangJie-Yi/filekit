@@ -169,6 +169,42 @@
           <select id="tbom"><option value="1" selected>UTF-8 加 BOM（Excel 開中文不亂碼）</option><option value="0">UTF-8 不加 BOM</option></select></label>
         <div class="wide" data-for="md"><span class="cap">轉成</span><div id="mformats" class="formats"></div></div>
         <div class="wide" data-for="font"><span class="cap">轉成</span><div id="ffmts" class="formats"></div></div>
+        <label data-for="resize">縮放方式
+          <select id="rmode"><option value="none">尺寸不變</option><option value="width" selected>指定寬度</option><option value="long">指定長邊</option><option value="percent">百分比</option></select></label>
+        <label data-for="resize" data-need="rpx">像素（px）
+          <input id="rpx" type="number" min="1" step="1" value="1920" autocomplete="off"></label>
+        <label data-for="resize" data-need="rpct">百分比
+          <select id="rpct"><option value="75">75%</option><option value="50" selected>50%</option><option value="33">33%</option><option value="25">25%</option></select></label>
+        <label data-for="resize">存成
+          <select id="rformat"><option value="same" selected>同原檔</option><option value="jpg">JPG</option><option value="png">PNG</option><option value="webp">WebP</option></select></label>
+        <label data-for="resize" data-need="rlossy">畫質
+          <select id="rqual"><option value="0.95">95%</option><option value="0.88">88%</option><option value="0.8" selected>80%</option><option value="0.7">70%</option><option value="0.6">60%</option><option value="0.5">50%</option></select></label>
+        <label data-for="resize">目標大小（KB，可不填）
+          <input id="rtarget" type="number" min="1" step="1" placeholder="例如 500" autocomplete="off"></label>
+        <label data-for="crop">旋轉
+          <select id="crot"><option value="0">不旋轉</option><option value="90">向右轉 90°</option><option value="180">轉 180°</option><option value="270">向左轉 90°</option></select></label>
+        <label data-for="crop">翻轉
+          <select id="cflip"><option value="none">不翻轉</option><option value="h">水平翻轉</option><option value="v">垂直翻轉</option></select></label>
+        <div class="wide" data-for="iconv"><span class="cap">轉成</span><div id="iformats" class="formats"></div></div>
+        <label data-for="iconv" data-need="ilossy">畫質
+          <select id="iqual"><option value="0.95">95%</option><option value="0.9" selected>90%</option><option value="0.8">80%</option><option value="0.7">70%</option></select></label>
+        <label data-for="wmark">浮水印
+          <select id="wtype"><option value="text" selected>文字</option><option value="image">圖片</option></select></label>
+        <label data-for="wmark" data-need="wtext">文字
+          <input id="wtext" type="text" autocomplete="off" placeholder="例如 © 我的名字"></label>
+        <div data-for="wmark" data-need="wimage" class="wpick"><span class="cap">浮水印圖片</span>
+          <button id="wpick" type="button" class="small">選擇圖片</button><span id="wname" class="wname">還沒選擇</span>
+          <input id="wimg" type="file" accept="image/*" hidden></div>
+        <label data-for="wmark">位置
+          <select id="wpos"><option value="br" selected>右下</option><option value="bl">左下</option><option value="tr">右上</option><option value="tl">左上</option><option value="mc">正中央</option><option value="tc">上方中間</option><option value="bc">下方中間</option><option value="tile">整面平鋪</option></select></label>
+        <label data-for="wmark">透明度
+          <select id="wopac"><option value="1">不透明</option><option value="0.7">透明 30%</option><option value="0.5" selected>透明 50%</option><option value="0.3">透明 70%</option><option value="0.15">透明 85%</option></select></label>
+        <label data-for="wmark">角度
+          <select id="wangle"><option value="0" selected>0°</option><option value="-30">-30°</option><option value="-45">-45°</option><option value="30">30°</option><option value="45">45°</option><option value="90">90°</option></select></label>
+        <label data-for="wmark">大小
+          <select id="wsize"><option value="0.04">小</option><option value="0.07" selected>中</option><option value="0.12">大</option></select></label>
+        <label data-for="wmark" data-need="wtext">顏色
+          <select id="wcolor"><option value="#ffffff" selected>白色</option><option value="#000000">黑色</option><option value="#808080">灰色</option><option value="#d0021b">紅色</option></select></label>
       </section>
       <p id="tip" class="tip" hidden></p>
 
