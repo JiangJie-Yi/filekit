@@ -827,6 +827,214 @@ await test('解壓縮出來的影片、音檔可以直接預覽播放', async ()
   await page.getByTitle('預覽 影音/壞掉.mp4').click(); await page.locator('#preview .pv-empty', { hasText: '瀏覽器無法播放這個檔案' }).waitFor();
 });
 await lab.close();
+
+/* ---------- 3D 模型 ---------- */
+// 素材用程式產生：立方體 20 mm（ASCII STL）、四面體 30×20×10 mm（二進位 STL）、貼圖 OBJ＋MTL、ASCII FBX。
+// 轉出的檔案先直接看檔案內容（三角形數、頂點、尺寸、單位），再放回清單讀一次，確認頂點數與尺寸不變。
+const M3 = await import('./fixtures/make-3d.mjs');
+const cubeStl = M3.asciiStl(M3.CUBE, 'cube'), tetraStl = M3.binaryStl(M3.TETRA), openStl = M3.binaryStl(M3.OPEN);
+const model3 = async name => {
+  const meta = page.locator('#list li', { hasText: name }).locator('.meta');
+  await meta.filter({ hasText: /個三角面|無法|沒有/ }).first().waitFor();
+  return meta.evaluate(m => m.firstChild.textContent);
+};
+/** 預覽區下方的尺寸資訊：{ 長 × 寬 × 高: '20 × 20 × 20 mm', 三角面: '12', 頂點: '8', 體積: … } */
+const stats3 = async name => {
+  if (name) await page.locator('#list li .name', { hasText: name }).first().click();
+  await page.locator('#preview .m3stats').waitFor();
+  if (name) await page.locator('#preview header .name', { hasText: name }).waitFor();
+  return Object.fromEntries(await page.$$eval('#preview .m3row:not(.m3hint)', rows => rows.map(r => [r.querySelector('.m3k').firstChild.textContent, r.querySelector('.m3v').firstChild.textContent])));
+};
+const m3format = k => pick(`input[name=m3format][value="${k}"]`);
+const unzip3 = async data => { const z = await JSZip.loadAsync(data), out = {}; for (const e of Object.values(z.files)) if (!e.dir) out[e.name] = await e.async('nodebuffer'); return out; };
+const glbJson = b => { assert.equal(b.toString('latin1', 0, 4), 'glTF'); return JSON.parse(b.toString('utf8', 20, 20 + b.readUInt32LE(12))); };
+const span3 = acc => acc.max.map((v, i) => +(v - acc.min[i]).toFixed(6));
+const CUBE_STATS = { '長 × 寬 × 高': '20 × 20 × 20 mm', 三角面: '12', 頂點: '8', 體積: '8 cm³（8000 mm³）' };
+const TETRA_STATS = { '長 × 寬 × 高': '30 × 20 × 10 mm', 三角面: '4', 頂點: '4', 體積: '1 cm³（1000 mm³）' };
+
+await test('3D：STL 讀入，預覽可拖曳旋轉、滾輪縮放，顯示尺寸、面數、體積', async () => {
+  await page.bringToFront(); // 前面開過別的分頁：切回來，畫面才會繼續更新
+  await add([f('立方體.stl', cubeStl), f('四面體.stl', tetraStl), f('開口.stl', openStl)]);
+  assert.match(await model3('立方體.stl'), /20 × 20 × 20 mm，12 個三角面/);
+  assert.match(await model3('四面體.stl'), /30 × 20 × 10 mm，4 個三角面/);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'm3conv', '只有模型時預設轉格式');
+  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.firstChild.textContent)), ['3D 格式互轉', '3D 轉圖片', '3D 縮放與單位換算', '壓縮']);
+  assert.equal(await page.textContent('#actions label:has(input[value=m3conv]) .a-title .i18n'), 'Convert 3D');
+  assert.ok(await page.$eval('#list li:first-child .thumb canvas', c => c.width === 96), '清單有縮圖');
+  assert.deepEqual(await stats3(), CUBE_STATS);
+  assert.deepEqual(await stats3('四面體.stl'), TETRA_STATS);
+  assert.equal((await stats3('開口.stl')).體積, '不是封閉模型，無法計算');
+  await page.locator('#preview .m3hint', { hasText: '格線每格' }).waitFor();
+  // 拖曳旋轉、滾輪縮放
+  await stats3('立方體.stl');
+  const canvas = page.locator('#preview canvas.m3canvas');
+  const view = () => canvas.getAttribute('data-view').then(v => v?.split(',').map(Number));
+  await page.waitForFunction(() => document.querySelector('#preview canvas.m3canvas')?.dataset.view);
+  await canvas.scrollIntoViewIfNeeded();
+  const [t0, p0, r0] = await view(), b = await canvas.boundingBox();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  await page.mouse.move(b.x + b.width / 2 + 120, b.y + b.height / 2 + 40, { steps: 8 }); await page.mouse.up();
+  await page.waitForFunction(t => +document.querySelector('#preview canvas.m3canvas').dataset.view.split(',')[0] !== t, t0);
+  const [t1, p1, r1] = await view();
+  assert.ok(Math.abs(t1 - t0) > .2 && Math.abs(p1 - p0) > .02 && Math.abs(r1 - r0) < 1e-3 * r0, `拖曳要旋轉：${[t0, p0, r0]} → ${[t1, p1, r1]}`);
+  // 滾輪拉遠：前面開過別的分頁後，Playwright 的 mouse.wheel 送不到畫布的滾輪處理，改在畫布上直接發出滾輪事件
+  await canvas.dispatchEvent('wheel', { deltaY: 400, deltaMode: 0, clientX: b.x + b.width / 2, clientY: b.y + b.height / 2, bubbles: true, cancelable: true });
+  assert.ok((await view())[2] > r1 * 1.05, '滾輪要能拉遠');
+  await page.getByRole('button', { name: /重設視角/ }).click();
+  await page.waitForFunction(r => Math.abs(+document.querySelector('#preview canvas.m3canvas').dataset.view.split(',')[2] - r) < r * 1e-3, r0);
+  assert.equal(await page.locator('#preview canvas').count(), 1);
+  await page.locator('#list li .name', { hasText: '四面體.stl' }).click(); await page.locator('#preview header .name', { hasText: '四面體.stl' }).waitFor();
+  assert.equal(await page.locator('#preview canvas').count(), 1, '換檔後舊的畫布要拿掉');
+});
+
+await test('3D 格式互轉：STL → STL（二進位、ASCII）、OBJ、GLB、glTF、PLY、3MF，讀回來頂點數與尺寸不變', async () => {
+  const out = {};
+  for (const [k, ascii] of [['stl', false], ['stl', true], ['obj'], ['glb'], ['gltf'], ['ply'], ['3mf']]) {
+    await add([f('立方體.stl', cubeStl), f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+    await act('m3conv'); await m3format(k);
+    if (k === 'stl') await page.selectOption('#m3stl', ascii ? 'ascii' : 'binary');
+    const r = await convert();
+    assert.equal(r.name, `立方體_${k === 'gltf' ? 'glTF' : k.toUpperCase()}.zip`);
+    out[k + (ascii ? '-ascii' : '')] = await unzip3(r.data);
+    if (ascii) await page.selectOption('#m3stl', 'binary');
+    await clear();
+  }
+  const stl = out.stl, asc = out['stl-ascii'];
+  assert.deepEqual(Object.keys(stl).sort(), ['四面體_轉檔.stl', '立方體_轉檔.stl']);
+  assert.equal(stl['立方體_轉檔.stl'].readUInt32LE(80), 12); assert.equal(stl['四面體_轉檔.stl'].length, 84 + 4 * 50);
+  assert.equal(asc['立方體_轉檔.stl'].toString().match(/facet normal/g).length, 12); assert.match(asc['立方體_轉檔.stl'].toString(), /^solid/);
+  const obj = out.obj['立方體.obj'].toString();
+  assert.deepEqual(Object.keys(out.obj).sort(), ['四面體.mtl', '四面體.obj', '立方體.mtl', '立方體.obj']);
+  assert.match(obj, /^mtllib 立方體\.mtl$/m); assert.equal(obj.match(/^f /gm).length, 12);
+  // glTF：Y 朝上、公尺
+  for (const k of ['glb', 'gltf']) {
+    const json = k === 'glb' ? glbJson(out.glb['四面體.glb']) : JSON.parse(out.gltf['四面體.gltf']);
+    const pos = json.accessors[json.meshes[0].primitives[0].attributes.POSITION];
+    assert.deepEqual(span3(pos), [.03, .01, .02], `${k} 的大小（公尺、Y 朝上）`);
+  }
+  assert.match(out.ply['立方體.ply'].toString('latin1', 0, 300), /format binary_little_endian[\s\S]*element face 12/);
+  const model = (await unzip3(out['3mf']['四面體.3mf']))['3D/3dmodel.model'].toString();
+  assert.match(model, /<model unit="millimeter"/);
+  assert.equal(model.match(/<vertex /g).length, 4); assert.equal(model.match(/<triangle /g).length, 4);
+  assert.deepEqual([...model.matchAll(/x="([\d.]+)"/g)].map(m => +m[1]).sort((a, b) => a - b), [0, 0, 0, 30]);
+  // 每一種讀回來
+  for (const [k, files] of Object.entries(out)) {
+    for (const [want, base] of [[CUBE_STATS, '立方體'], [TETRA_STATS, '四面體']]) {
+      const main = Object.keys(files).find(n => n.startsWith(base) && !/\.mtl$/.test(n));
+      await add(Object.entries(files).filter(([n]) => n.startsWith(base)).map(([n, b]) => f(n, b)));
+      await model3(main);
+      const got = await stats3(main);
+      assert.deepEqual(got, want, `${k} 的 ${main} 讀回來`);
+      await clear();
+    }
+  }
+});
+
+await test('3D：OBJ 連同 MTL 與貼圖轉成 GLB、OBJ；FBX 可讀入轉出，但不能輸出', async () => {
+  const { obj, mtl } = M3.texturedObj();
+  await add([f('box.obj', obj), f('box.mtl', mtl), f('wood.png', png)]);
+  assert.match(await model3('box.obj'), /10 × 10 × 10 mm，12 個三角面$/);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'm3conv', '模型連同貼圖：預設轉格式');
+  await m3format('glb');
+  const glb = await convert(); assert.equal(glb.name, 'box.glb');
+  const json = glbJson(glb.data);
+  assert.equal(json.images?.length, 1, 'GLB 要帶著貼圖'); assert.ok(json.materials[0].pbrMetallicRoughness.baseColorTexture, '材質要用到貼圖');
+  await m3format('obj');
+  const back = await unzip3((await convert()).data);
+  assert.deepEqual(Object.keys(back).sort(), ['box_轉檔.mtl', 'box_轉檔.obj', 'box_轉檔_mat1.png']);
+  assert.match(back['box_轉檔.mtl'].toString(), /map_Kd box_轉檔_mat1\.png/);
+  assert.equal(back['box_轉檔.obj'].toString().match(/^vt /gm).length > 0, true);
+  const tex = await pixels(back['box_轉檔_mat1.png'], 'image/png', [[.25, .5], [.75, .5]]);
+  assert.deepEqual([tex.w, tex.h], [400, 200]); sameColor(tex.at[0].slice(0, 3), [255, 0, 0], '貼圖左半'); sameColor(tex.at[1].slice(0, 3), [0, 0, 255], '貼圖右半');
+  // 少了 MTL 也能讀，清單提醒缺什麼
+  await clear(); await add([f('box.obj', obj)]);
+  assert.match(await model3('box.obj'), /缺少 box\.mtl/);
+  // FBX：讀入、量尺寸、轉成 STL；輸出格式沒有 FBX
+  await clear(); await add([f('方塊.fbx', M3.cubeFbx())]);
+  assert.match(await model3('方塊.fbx'), /20 × 20 × 20 mm，12 個三角面/);
+  assert.deepEqual(await stats3(), CUBE_STATS);
+  assert.deepEqual(await page.$$eval('input[name=m3format]', n => n.map(i => i.value)), ['stl', 'obj', 'glb', 'gltf', 'ply', '3mf']);
+  await m3format('stl'); const s = await convert();
+  assert.equal(s.name, '方塊.stl'); assert.equal(s.data.readUInt32LE(80), 12);
+  // 壞檔
+  await clear(); await add([f('壞掉.stl', Buffer.from('solid x\nnot a model')), f('壞掉.glb', Buffer.from('nope'))]);
+  for (const n of ['壞掉.stl', '壞掉.glb']) assert.match(await model3(n), /無法讀取|沒有可以顯示的模型/);
+});
+
+await test('3D 縮放與單位換算：等比放大、mm → inch、inch → mm，3MF 寫上單位', async () => {
+  await add([f('立方體.stl', cubeStl), f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+  await act('m3size');
+  assert.equal(await page.isVisible('#m3scale'), true); assert.equal(await page.isVisible('#m3views'), false);
+  await page.fill('#m3scale', '250'); await page.selectOption('#m3unit', 'none'); await m3format('stl');
+  const big = await unzip3((await convert()).data);
+  assert.deepEqual(Object.keys(big).sort(), ['四面體_250%.stl', '立方體_250%.stl']);
+  await status('立方體.stl：20 × 20 × 20 → 50 × 50 × 50 mm');
+  await clear(); await add([f('x.stl', big['四面體_250%.stl'])]); await model3('x.stl');
+  assert.equal((await stats3())['長 × 寬 × 高'], '75 × 50 × 25 mm');
+  // mm → inch：STL 只換數字；3MF 標成 inch，讀回來仍是 20 mm
+  await clear(); await add([f('立方體.stl', cubeStl)]); await model3('立方體.stl');
+  await act('m3size'); await page.fill('#m3scale', '100'); await page.selectOption('#m3unit', 'mm2in');
+  await m3format('3mf'); const inch3mf = await convert(); assert.equal(inch3mf.name, '立方體_inch.3mf');
+  const model = (await unzip3(inch3mf.data))['3D/3dmodel.model'].toString();
+  assert.match(model, /<model unit="inch"/); assert.ok(model.includes('x="0.787402"'), '20 mm = 0.787402 inch');
+  await m3format('stl'); const inchStl = await convert();
+  await clear(); await add([f('a.3mf', inch3mf.data), f('b.stl', inchStl.data)]);
+  await model3('a.3mf'); await model3('b.stl');
+  assert.equal((await stats3('a.3mf'))['長 × 寬 × 高'], '20 × 20 × 20 mm');
+  assert.equal((await stats3('b.stl'))['長 × 寬 × 高'], '0.7874 × 0.7874 × 0.7874 mm');
+  // inch → mm
+  await clear(); await add([f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+  await act('m3size'); await page.selectOption('#m3unit', 'in2mm'); await m3format('ply');
+  const mm = await convert(); assert.equal(mm.name, '四面體_mm.ply');
+  await clear(); await add([f('mm.ply', mm.data)]); await model3('mm.ply');
+  assert.deepEqual(await stats3(), { '長 × 寬 × 高': '762 × 508 × 254 mm', 三角面: '4', 頂點: '4', 體積: '16387.1 cm³（16387064 mm³）' });
+  // 比例打錯
+  await act('m3size'); await page.selectOption('#m3unit', 'none'); await page.fill('#m3scale', '0');
+  await page.click('#go'); await status('縮放比例要大於 0');
+  await page.fill('#m3scale', '100');
+});
+
+await test('3D 轉圖片：正面、側面、上方、等角 PNG 不是空白，可透明背景，也能放進 PDF', async () => {
+  await add([f('四面體.stl', tetraStl)]); await model3('四面體.stl');
+  await act('m3img');
+  for (const v of ['front', 'side', 'top', 'iso']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (!i.checked) i.click(); });
+  await page.selectOption('#m3bg', 'white'); await page.selectOption('#m3px', '512'); await page.selectOption('#m3out', 'png');
+  const r = await convert(); assert.equal(r.name, '四面體_圖片.zip');
+  const shots = await unzip3(r.data);
+  assert.deepEqual(Object.keys(shots).sort(), ['四面體_上方.png', '四面體_側面.png', '四面體_正面.png', '四面體_等角.png'].sort());
+  // 數出不是背景的像素：模型要佔畫面一大塊，但不能整張都是
+  const look = (data, n = 512) => page.evaluate(async ([b, n]) => {
+    const i = new Image(); i.src = `data:image/png;base64,${b}`; await i.decode();
+    const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), x = c.getContext('2d');
+    x.drawImage(i, 0, 0); const d = x.getImageData(0, 0, c.width, c.height).data, bg = [...d.slice(0, 4)];
+    let ink = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - bg[0]) + Math.abs(d[k + 1] - bg[1]) + Math.abs(d[k + 2] - bg[2]) + Math.abs(d[k + 3] - bg[3]) > 30) ink++;
+    return { w: i.width, h: i.height, bg, part: ink / (c.width * c.height) };
+  }, [data.toString('base64'), n]);
+  const seen = {};
+  for (const [n, b] of Object.entries(shots)) {
+    const p = seen[n] = await look(b);
+    assert.deepEqual([p.w, p.h], [512, 512]); assert.deepEqual(p.bg, [255, 255, 255, 255], `${n} 白底`);
+    assert.ok(p.part > .1 && p.part < .9, `${n} 不是空白：${p.part}`);
+  }
+  // 四面體從正面看是直角三角形（30×10），從上面看是 30×20：佔的面積不同
+  assert.ok(Math.abs(seen['四面體_正面.png'].part - seen['四面體_上方.png'].part) > .02, '不同角度畫面不同');
+  // 透明背景、只要一個角度
+  for (const v of ['front', 'side', 'top']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (i.checked) i.click(); });
+  await page.selectOption('#m3bg', 'clear');
+  const one = await convert(); assert.equal(one.name, '四面體_等角.png');
+  const t = await look(one.data); assert.equal(t.bg[3], 0, '透明背景'); assert.ok(t.part > .1);
+  // 放進 PDF：每個角度一頁
+  for (const v of ['front', 'side', 'top']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (!i.checked) i.click(); });
+  await page.selectOption('#m3bg', 'white'); await page.selectOption('#m3out', 'pdf');
+  const pdf = await convert(); assert.equal(pdf.name, '四面體.pdf');
+  assert.equal((await PDFDocument.load(pdf.data)).getPageCount(), 4);
+  // 沒勾角度
+  for (const v of ['front', 'side', 'top', 'iso']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (i.checked) i.click(); });
+  await page.click('#go'); await status('請至少勾選一個角度');
+  for (const v of ['front', 'side', 'top', 'iso']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (!i.checked) i.click(); });
+  await page.selectOption('#m3out', 'png');
+});
+
 assert.deepEqual(requests, [], '不應有任何網路連線');
 console.log('網路連線 0；主控台訊息：', errors.map(e => e.split('\n')[0]));
 await browser.close();

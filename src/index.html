@@ -75,6 +75,20 @@
           <select id="gfps"><option value="10" selected>10</option><option value="15">15</option></select></label>
         <label data-for="frame">存成
           <select id="fformat"><option value="png" selected>PNG</option><option value="jpg">JPG</option></select></label>
+        <div class="wide" data-for="m3conv m3size"><span class="cap">轉成</span><div id="m3formats" class="formats"></div></div>
+        <label data-for="m3conv m3size" data-need="stlOut">STL 存成
+          <select id="m3stl"><option value="binary" selected>二進位（較小）</option><option value="ascii">文字（ASCII）</option></select></label>
+        <label data-for="m3size">縮放比例（%）
+          <input id="m3scale" type="number" min="0.1" step="any" value="100" autocomplete="off"></label>
+        <label data-for="m3size">單位換算
+          <select id="m3unit"><option value="none" selected>不換算</option><option value="mm2in">mm → inch</option><option value="in2mm">inch → mm</option></select></label>
+        <div class="wide" data-for="m3img"><span class="cap">角度</span><div id="m3views" class="formats m3views"></div></div>
+        <label data-for="m3img">背景
+          <select id="m3bg"><option value="white" selected>白色</option><option value="clear">透明</option></select></label>
+        <label data-for="m3img">圖片大小
+          <select id="m3px"><option value="512">512 px</option><option value="1024" selected>1024 px</option><option value="2048">2048 px</option></select></label>
+        <label data-for="m3img">存成
+          <select id="m3out"><option value="png" selected>PNG 圖片</option><option value="pdf">PDF（每個角度一頁）</option></select></label>
       </section>
       <p id="tip" class="tip" hidden></p>
 
