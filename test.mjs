@@ -593,6 +593,9 @@ await test('手機寬度不橫向溢出、深色模式', async () => {
 });
 await test('中英並列：介面補英文，文件內容不受影響', async () => {
   await page.setViewportSize({ width: 1400, height: 900 });
+  // 英文要在幾 MB 的內嵌資料之前就補上，否則開啟時會先只有中文、再擠出英文
+  const html = fs.readFileSync('FileKit.html', 'utf8'), boot = html.indexOf('Choose files');
+  assert.ok(boot > 0 && boot < html.indexOf('id="wasm7z"') && boot < html.indexOf('id="assets"'), '英文對照要放在大塊資料前面');
   await clear();
   assert.equal(await page.textContent('#add .i18n'), 'Choose files');
   // 文件裡剛好寫著介面上的字，也不能被補上英文

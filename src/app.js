@@ -10,9 +10,7 @@ import { showPreview, clearPreview } from './preview.js';
 import { openEditor } from './edit.js';
 import { docToDocx, xlsToXlsx } from './legacy.js';
 import { installFonts } from './fonts.js';
-import { bilingual } from './i18n.js';
-
-bilingual(); // 介面中英並列（對照表在 i18n.js）
+// 介面中英並列由 i18n-boot.js 負責：它放在頁面結構後面、大塊資料前面，第一張畫面就有英文
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
