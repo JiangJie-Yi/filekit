@@ -12,6 +12,8 @@
 - **轉成音檔**：取出影片的聲音，或 MP3、WAV、M4A、OGG、FLAC 互轉
 - **剪一段、轉 GIF、擷取畫面**：在預覽上設定起點與終點，只保留那一段或做成 GIF；把播放中的畫面存成圖片
 - **3D 模型**：STL、OBJ（含 MTL 與貼圖）、GLB／glTF、PLY、3MF 互轉，FBX 可讀入再轉出；右邊預覽可拖曳旋轉、滾輪縮放，顯示長寬高、三角面數、體積；渲染成正面、側面、上方、等角的 PNG 或 PDF；整體等比縮放、mm↔inch 換算，方便 3D 列印
+- **圖片工具**：縮小尺寸或壓到指定檔案大小、裁切旋轉翻轉、JPG／PNG／WebP／AVIF／BMP／GIF／ICO 互轉（可讀 iPhone 的 HEIC 與 TIFF）、無損去除 EXIF（GPS、相機、時間）、文字或圖片浮水印。HEIC 讀入與 AVIF 輸出需要線上版
+- **圖片編輯器**：在預覽區按「編輯」：亮度、對比、色溫等調整與色階，黑白、懷舊、模糊等濾鏡，筆刷、圖形、文字，馬賽克或模糊遮住隱私，圖層（可貼上第二張圖），裁切旋轉、改尺寸，最多復原 50 步；存成 PNG、JPG、WebP 或放回清單
 - **右邊預覽**：PDF、圖片、Word、TXT、影片、音檔
 - **編輯 Word、Excel**：點 .docx 直接改字，點 .xlsx 改儲存格數字、文字或公式；格式、圖片、表格原樣保留，存成新檔下載
 - **舊版 .doc、.xls**：可預覽、編輯、轉 PDF，或轉成新版 .docx、.xlsx（.doc 只讀出文字與表格）
@@ -41,6 +43,7 @@ npm start       # http://localhost:5188
 字型測試會在 5199 埠開本機伺服器；這個埠被別的程式佔用時，用 `TEST_FONTS_PORT` 換一個，例如 `TEST_FONTS_PORT=5299 npm test`（PowerShell：`$env:TEST_FONTS_PORT=5299; npm test`）。
 
 授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 與 MP3 編碼器 LAME 為 LGPL，RAR 解壓縮另有 unRAR 限制），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 與 MP3 編碼器 LAME 為 LGPL，RAR 解壓縮另有 unRAR 限制）。線上版另有兩個用到才下載、不在單檔內的編解碼器：HEIC 解碼器 libheif-js（LGPL-3.0）與 AVIF 編碼器 @jsquash/avif（Apache-2.0），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ## 參與貢獻
 

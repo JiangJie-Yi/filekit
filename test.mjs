@@ -8,9 +8,12 @@ import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import * as D from 'docx';
+import zlib from 'node:zlib';
+import { spawn } from 'node:child_process';
+import gifenc from 'gifenc';
+const { GIFEncoder } = gifenc;
 import { sampleDocx } from './fixtures/make-docx.mjs';
 import { sampleDoc, sampleDocTable, sampleXls } from './fixtures/make-legacy.mjs';
-import { spawn } from 'node:child_process';
 import * as XLSX from 'xlsx';
 import crypto from 'node:crypto';
 
@@ -78,14 +81,14 @@ const pixels = (data, type, pts) => page.evaluate(async ([b, type, pts]) => {
   for (let k = 0; k < d.length; k += 4) if (d[k] < 128 && d[k + 1] < 128 && d[k + 2] < 128) dark++;
   return { w: i.width, h: i.height, dark, at: pts.map(([u, v]) => [...x.getImageData(u * c.width | 0, v * c.height | 0, 1, 1).data]) };
 }, [data.toString('base64'), type, pts ?? []]);
-const test = async (name, fn) => { await clear(); await fn(); console.log('ok  ', name); };
+const test = async (name, fn) => { if (process.env.ONLY && !new RegExp(process.env.ONLY).test(name)) return; await clear(); await fn(); console.log('ok  ', name); };
 
 await page.goto(pathToFileURL(path.resolve('FileKit.html')).href);
 await shot('empty');
 
 await test('丟一張圖，可以選轉 PDF 或壓縮，不用再丟一次', async () => {
   await add([f('證書.jpg', jpg)]);
-  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.firstChild.textContent)), ['轉成 PDF', '壓縮']);
+  assert.deepEqual(await page.$$eval('#actions .a-title', n => n.map(x => x.firstChild.textContent)), ['轉成 PDF', '縮小圖片', '裁切／旋轉', '圖片轉格式', '去除照片資料', '加浮水印', '壓縮']);
   assert.equal(await page.$eval('#actions input:checked', i => i.value), 'pdf');
   assert.equal((await convert()).name, '證書.pdf');
   await act('zip'); assert.equal(await page.$eval('#go', b => b.firstChild.textContent), '開始壓縮');
@@ -995,7 +998,7 @@ await test('文字辨識：離線單檔版會清楚提示不能用', async () =>
   await page.click('#go'); await status('離線單檔版無法使用文字辨識');
 });
 await test('文字辨識：透過本機伺服器取得語言資料，辨識出中英文字', async () => {
-  const PORT = 5207, server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const PORT = +process.env.OCR_TEST_PORT || 5207, server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     await new Promise(ok => server.stdout.once('data', ok));
     const web = await ctx.newPage(), outside = [];
@@ -1253,6 +1256,424 @@ await test('編輯 Excel：Ctrl+Z／Ctrl+Y 與工具按鈕復原、重做（改�
   // 還有沒存的修改：清單清除時會問要不要放棄，這裡答「是」，免得檔案留給下一項測試
   page.once('dialog', d => d.accept()); await clear();
   assert.equal(await page.locator('#list .name').count(), 0);
+});
+
+/* ---------- 圖片工具 ---------- */
+// 素材在 Node 端直接組位元組：帶 GPS 的 EXIF、PNG 文字區塊、TIFF、兩張的 GIF；其他用 canvas 畫。
+const IMG_ACTIONS = ['resize', 'crop', 'iconv', 'exif', 'wmark'];
+const RED = [255, 0, 0], BLUE = [0, 0, 255];
+const close = (got, want, what, tol = 40) => assert.ok(want.every((v, i) => Math.abs(got[i] - v) <= tol), `${what}：顏色 ${got} 應接近 ${want}`);
+const canvasImage = (type, w, h, draw) => page.evaluate(async ([type, w, h, draw]) => {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d');
+  new Function('x', 'w', 'h', draw)(x, w, h);
+  return c.toDataURL(type, 0.95).split(',')[1];
+}, [type, w, h, draw]).then(b => Buffer.from(b, 'base64'));
+/** TIFF 結構：entries [[標籤, 型別, 值]]，型別 2 字串、3 short、4 long、5 rational（值為 [分子, 分母] 的陣列） */
+function tiffIfd(entries, base, next = 0) {
+  const SZ = { 2: 1, 3: 2, 4: 4, 5: 8 };
+  entries.sort((a, b) => a[0] - b[0]);
+  const head = Buffer.alloc(2 + entries.length * 12 + 4), extra = [];
+  let dataAt = base + head.length;
+  head.writeUInt16BE(entries.length, 0);
+  entries.forEach(([tag, type, val], i) => {
+    const e = 2 + i * 12, vals = type === 2 ? [...Buffer.from(val + '\0', 'latin1')] : val;
+    const count = type === 5 ? vals.length : vals.length, size = SZ[type] * count;
+    const buf = Buffer.alloc(Math.max(4, size));
+    vals.forEach((v, k) => type === 2 ? buf.writeUInt8(v, k) : type === 3 ? buf.writeUInt16BE(v, k * 2) : type === 4 ? buf.writeUInt32BE(v, k * 4) : (buf.writeUInt32BE(v[0], k * 8), buf.writeUInt32BE(v[1], k * 8 + 4)));
+    head.writeUInt16BE(tag, e); head.writeUInt16BE(type, e + 2); head.writeUInt32BE(count, e + 4);
+    if (size <= 4) buf.copy(head, e + 8, 0, 4);
+    else { head.writeUInt32BE(dataAt, e + 8); extra.push(buf); dataAt += buf.length; }
+  });
+  head.writeUInt32BE(next, head.length - 4);
+  return Buffer.concat([head, ...extra]);
+}
+function exifBlock({ orientation = 1 } = {}) {
+  // IFD0 在 8；Exif IFD、GPS IFD 依序接在後面（先算 IFD0 長度）
+  const ifd0 = (exifAt, gpsAt) => tiffIfd([[0x010f, 2, 'Canon'], [0x0110, 2, 'EOS R5'], [0x0112, 3, [orientation]],
+    [0x0132, 2, '2024:05:06 07:08:09'], [0x8769, 4, [exifAt]], [0x8825, 4, [gpsAt]]], 8);
+  const len0 = ifd0(0, 0).length, exifIfd = at => tiffIfd([[0x9003, 2, '2024:05:06 07:08:09'], [0xa431, 2, 'SN12345']], at);
+  const exifAt = 8 + len0, gpsAt = exifAt + exifIfd(exifAt).length;
+  const gps = tiffIfd([[1, 2, 'N'], [2, 5, [[25, 1], [2, 1], [1188, 100]]], [3, 2, 'E'], [4, 5, [[121, 1], [33, 1], [3780, 100]]]], gpsAt);
+  return Buffer.concat([Buffer.from('MM\0*\0\0\0\x08', 'latin1'), ifd0(exifAt, gpsAt), exifIfd(exifAt), gps]);
+}
+const app1 = body => { const b = Buffer.concat([Buffer.from('Exif\0\0', 'latin1'), body]); const h = Buffer.from([0xff, 0xe1, 0, 0]); h.writeUInt16BE(b.length + 2, 2); return Buffer.concat([h, b]); };
+const sosAt = buf => { for (let p = 2; ;) { if (buf[p + 1] === 0xda) return p; p += 2 + buf.readUInt16BE(p + 2); } };
+const pngChunk = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); const td = Buffer.concat([Buffer.from(type, 'latin1'), data]); const crc = Buffer.alloc(4); crc.writeUInt32BE(zlib.crc32(td)); return Buffer.concat([len, td, crc]); };
+/** w×h 左紅右藍的 TIFF；comp：1 不壓縮、8 Deflate、32773 PackBits */
+function tiff(w, h, comp) {
+  const raw = Buffer.alloc(w * h * 3);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) raw.set(x < w / 2 ? RED : BLUE, (y * w + x) * 3);
+  let data = raw;
+  if (comp === 8) data = zlib.deflateSync(raw);
+  if (comp === 32773) { const parts = []; for (let i = 0; i < raw.length; i += 128) { const n = Math.min(128, raw.length - i); parts.push(Buffer.from([n - 1]), raw.subarray(i, i + n)); } data = Buffer.concat(parts); }
+  const ifd = tiffIfd([[256, 3, [w]], [257, 3, [h]], [258, 3, [8, 8, 8]], [259, 3, [comp]], [262, 3, [2]], [273, 4, [8]], [277, 3, [3]], [278, 3, [h]], [279, 4, [data.length]]], 8 + data.length);
+  const head = Buffer.from('MM\0*\0\0\0\0', 'latin1'); head.writeUInt32BE(8 + data.length, 4);
+  return Buffer.concat([head, data, ifd]);
+}
+const imgPng = await canvasImage('image/png', 400, 200, "x.fillStyle='#f00';x.fillRect(0,0,w/2,h);x.fillStyle='#00f';x.fillRect(w/2,0,w/2,h)");
+const imgJpg = await canvasImage('image/jpeg', 400, 200, "x.fillStyle='#f00';x.fillRect(0,0,w/2,h);x.fillStyle='#00f';x.fillRect(w/2,0,w/2,h)");
+const imgAct = async (k, file) => { await add([file]); await page.locator('#list li .meta', { hasText: '×' }).first().waitFor(); await act(k); };
+/** 在指定區域數符合條件的像素：kind 'white'、'black' */
+const countIn = (data, type, kind, [x0, y0, x1, y1]) => page.evaluate(async ([b, type, kind, r]) => {
+  const i = new Image(); i.src = `data:${type};base64,${b}`; await i.decode();
+  const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), x = c.getContext('2d'); x.drawImage(i, 0, 0);
+  const d = x.getImageData(0, 0, c.width, c.height).data; let n = 0;
+  for (let yy = r[1] * c.height | 0; yy < r[3] * c.height; yy++) for (let xx = r[0] * c.width | 0; xx < r[2] * c.width; xx++) {
+    const k = (yy * c.width + xx) * 4, [R, G, B] = [d[k], d[k + 1], d[k + 2]];
+    if (kind === 'white' ? R > 200 && G > 200 && B > 200 : R < 40 && G < 40 && B < 40) n++;
+  }
+  return n;
+}, [data.toString('base64'), type, kind, [x0, y0, x1, y1]]);
+
+await test('圖片工具：只丟圖片時，動作有縮小、裁切、轉格式、去除照片資料、浮水印', async () => {
+  await add([f('圖.png', imgPng)]);
+  assert.deepEqual(await page.$$eval('#actions input', n => n.map(i => i.value)), ['pdf', ...IMG_ACTIONS, 'zip']);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'pdf', '圖片預設仍是轉成 PDF');
+  await page.locator('#list .meta', { hasText: '400×200' }).waitFor();
+  await act('resize');
+  assert.equal(await page.textContent('#actions label:has(input[value=resize]) .a-title .i18n'), 'Shrink images');
+  assert.equal(await page.textContent('#go'), '開始處理Process');
+});
+await test('縮小圖片：指定寬度、長邊、百分比；批次；目標檔案大小', async () => {
+  await add([f('大.jpg', bigJpg)]); await page.locator('#list .meta', { hasText: '3000×4000' }).waitFor(); await act('resize');
+  for (const [mode, v, w, h] of [['width', '800', 800, 1067], ['long', '1000', 750, 1000], ['percent', '25', 750, 1000]]) {
+    await page.selectOption('#rmode', mode);
+    if (mode === 'percent') { assert.equal(await page.isHidden('#rpx'), true); await page.selectOption('#rpct', v); } else await page.fill('#rpx', v);
+    const r = await convert();
+    assert.equal(r.name, '大_縮小.jpg');
+    const p = await pixels(r.data, 'image/jpeg', [[.25, .5], [.75, .5]]);
+    assert.deepEqual([p.w, p.h], [w, h], mode); close(p.at[0], RED, '左半'); close(p.at[1], BLUE, '右半');
+  }
+  // 批次：兩張一起，打包成 ZIP；PNG 存成 WebP
+  await page.selectOption('#rmode', 'width'); await page.fill('#rpx', '100'); await page.selectOption('#rformat', 'webp');
+  await add([f('小.png', imgPng)]);
+  const z = await convert();
+  assert.equal(z.name, '大_縮小.zip');
+  const zip = await JSZip.loadAsync(z.data);
+  assert.deepEqual(Object.keys(zip.files).sort(), ['大_縮小.webp', '小_縮小.webp']);
+  const s = await pixels(await zip.file('小_縮小.webp').async('nodebuffer'), 'image/webp');
+  assert.deepEqual([s.w, s.h], [100, 50]);
+  await page.selectOption('#rformat', 'same');
+  // 目標大小：雜訊圖原本遠超過 100 KB
+  await clear();
+  const noisy = await canvasImage('image/jpeg', 1600, 1200, 'const d=x.createImageData(w,h);for(let i=0;i<d.data.length;i++)d.data[i]=i%4===3?255:Math.random()*255;x.putImageData(d,0,0)');
+  assert.ok(noisy.length > 1e6, `素材 ${noisy.length}`);
+  await imgAct('resize', f('雜訊.jpg', noisy));
+  await page.selectOption('#rmode', 'none'); await page.fill('#rtarget', '100');
+  const t = await convert();
+  assert.ok(t.data.length <= 100 * 1024, `輸出 ${t.data.length} 應不超過 100 KB`);
+  assert.equal(t.data.subarray(0, 2).toString('hex'), 'ffd8');
+  await page.fill('#rtarget', ''); await page.selectOption('#rmode', 'width'); await page.fill('#rpx', '1920');
+});
+await test('裁切：比例按鈕、拖拉裁切框；旋轉 90° 加翻轉', async () => {
+  await imgAct('crop', f('圖.png', imgPng));
+  const box = page.locator('#preview .ic-box'); await box.waitFor();
+  await page.getByLabel('裁切比例 1:1').click();
+  await page.locator('.icrop .ic-size', { hasText: '200 × 200' }).waitFor();
+  let r = await convert();
+  assert.equal(r.name, '圖_裁切.png');
+  let p = await pixels(r.data, 'image/png', [[.2, .5], [.8, .5]]);
+  assert.deepEqual([p.w, p.h], [200, 200]); close(p.at[0], RED, '1:1 左邊'); close(p.at[1], BLUE, '1:1 右邊');
+  // 拖右下角，往左拉到一半：只剩紅色的左半
+  await page.getByRole('button', { name: /^不裁切/ }).click(); await page.getByLabel('裁切比例 自由').click();
+  const stage = await page.locator('#preview .ic-stage').boundingBox(), h = await page.locator('#preview .ic-se').boundingBox();
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2); await page.mouse.down();
+  await page.mouse.move(h.x + h.width / 2 - stage.width / 4, h.y + h.height / 2, { steps: 4 });
+  await page.mouse.move(h.x + h.width / 2 - stage.width / 2, h.y + h.height / 2, { steps: 4 }); await page.mouse.up();
+  r = await convert();
+  p = await pixels(r.data, 'image/png', [[.1, .5], [.95, .5]]);
+  assert.ok(Math.abs(p.w - 200) <= 3 && p.h === 200, `${p.w}×${p.h}`); close(p.at[0], RED, '拖拉後左邊'); close(p.at[1], RED, '拖拉後右邊');
+  // 不裁切，向右轉 90° 再垂直翻轉：紅在下、藍在上
+  await page.getByRole('button', { name: /^不裁切/ }).click();
+  await page.selectOption('#crot', '90'); await page.selectOption('#cflip', 'v');
+  p = await pixels((await convert()).data, 'image/png', [[.5, .2], [.5, .8]]);
+  assert.deepEqual([p.w, p.h], [200, 400]); close(p.at[0], BLUE, '上面'); close(p.at[1], RED, '下面');
+  await page.selectOption('#crot', '0'); await page.selectOption('#cflip', 'none');
+  await page.getByRole('button', { name: /^不裁切/ }).click();
+  await page.click('#go'); await status('沒有裁切、旋轉或翻轉');
+  await act('pdf'); assert.equal(await page.locator('#preview .ic-box').count(), 0, '換別的動作時拿掉裁切框');
+});
+await test('圖片轉格式：JPG、WebP、BMP、GIF、ICO；SVG、GIF 第一張、TIFF 讀入', async () => {
+  await imgAct('iconv', f('圖.png', imgPng));
+  const fmt2 = k => pick(`input[name=iformat][value=${k}]`);
+  for (const [k, type, magic] of [['jpg', 'image/jpeg', 'ffd8ff'], ['webp', 'image/webp', '52494646'], ['bmp', 'image/bmp', '424d'], ['gif', 'image/gif', '474946383961']]) {
+    await fmt2(k);
+    const r = await convert();
+    assert.equal(r.name, `圖.${k}`); assert.equal(r.data.subarray(0, magic.length / 2).toString('hex'), magic, k);
+    const p = await pixels(r.data, type, [[.25, .5], [.75, .5]]);
+    assert.deepEqual([p.w, p.h], [400, 200], k); close(p.at[0], RED, `${k} 左`); close(p.at[1], BLUE, `${k} 右`);
+  }
+  await fmt2('ico');
+  const ico = await convert();
+  assert.equal(ico.name, '圖.ico');
+  const n = ico.data.readUInt16LE(4);
+  const sizes = Array.from({ length: n }, (_, i) => ico.data[6 + i * 16] || 256);
+  assert.deepEqual([ico.data.readUInt16LE(2), sizes], [1, [16, 32, 48, 64, 128, 256]]);
+  const e = 6 + 16, at = ico.data.readUInt32LE(e + 12), png32 = ico.data.subarray(at, at + ico.data.readUInt32LE(e + 8));
+  const q = await pixels(png32, 'image/png', [[.25, .5], [.75, .5], [.5, .05]]);
+  assert.deepEqual([q.w, q.h], [32, 32]); close(q.at[0], RED, 'ICO 32 左'); close(q.at[1], BLUE, 'ICO 32 右'); assert.equal(q.at[2][3], 0, 'ICO 上方留白是透明');
+  // 讀入：SVG、兩張的 GIF、三種 TIFF
+  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="120" height="60"><rect width="120" height="60" fill="#0a0"/></svg>');
+  const g = GIFEncoder();
+  for (const c of [RED, BLUE]) g.writeFrame(new Uint8Array(20 * 10).fill(0), 20, 10, { palette: [c], delay: 100 });
+  g.finish();
+  await clear();
+  await add([f('向量.svg', svg), f('動畫.gif', Buffer.from(g.bytes())), f('平.tif', tiff(40, 20, 1)), f('壓.tiff', tiff(40, 20, 8)), f('包.tif', tiff(40, 20, 32773))]);
+  await page.locator('#list .meta', { hasText: '40×20' }).nth(2).waitFor();
+  await act('iconv'); await fmt2('png');
+  const z = await JSZip.loadAsync((await convert()).data);
+  assert.deepEqual(Object.keys(z.files).sort(), ['包.png', '動畫.png', '向量.png', '壓.png', '平.png'].sort());
+  const look = async (name, pts) => pixels(await z.file(name).async('nodebuffer'), 'image/png', pts);
+  let v = await look('向量.png', [[.5, .5]]); assert.deepEqual([v.w, v.h], [120, 60]); close(v.at[0], [0, 170, 0], 'SVG');
+  v = await look('動畫.png', [[.5, .5]]); assert.deepEqual([v.w, v.h], [20, 10]); close(v.at[0], RED, 'GIF 第一張是紅的');
+  for (const t of ['平.png', '壓.png', '包.png']) { v = await look(t, [[.2, .5], [.8, .5]]); assert.deepEqual([v.w, v.h], [40, 20], t); close(v.at[0], RED, `${t} 左`, 2); close(v.at[1], BLUE, `${t} 右`, 2); }
+  await fmt2('jpg');
+});
+await test('去除照片資料：預覽列出 GPS、相機、時間；JPEG 無損移除、保留方向；PNG 拿掉文字區塊', async () => {
+  const shot1 = Buffer.concat([imgJpg.subarray(0, 2), app1(exifBlock({ orientation: 6 })), imgJpg.subarray(2)]);
+  await imgAct('exif', f('IMG_0001.jpg', shot1));
+  const meta = page.locator('#preview .imeta'); await meta.getByText('GPS 位置').waitFor();
+  const text = await meta.textContent();
+  for (const s of ['25.03663', '121.56050', 'Canon EOS R5', '2024-05-06 07:08:09', 'SN12345']) assert.ok(text.includes(s), `預覽要列出 ${s}：${text}`);
+  const r = await convert();
+  assert.equal(r.name, 'IMG_0001_無EXIF.jpg');
+  await status('已移除：GPS 位置、相機、拍攝時間');
+  assert.ok(!r.data.includes('Canon') && !r.data.includes('SN12345') && !r.data.includes('2024:05:06'), '不應留下相機、序號、時間');
+  assert.ok(r.data.subarray(sosAt(r.data)).equals(shot1.subarray(sosAt(shot1))), '影像資料要一模一樣（沒有重新壓縮）');
+  const p = await pixels(r.data, 'image/jpeg', [[.5, .25], [.5, .75]]);
+  assert.deepEqual([p.w, p.h], [200, 400], '方向標記保留，直拍照片仍是直的'); close(p.at[0], RED, '轉正後上面'); close(p.at[1], BLUE, '轉正後下面');
+  // 再丟一次輸出：預覽顯示沒有個人資料
+  await clear(); await add([f('乾淨.jpg', r.data)]); await act('exif');
+  await page.locator('#preview .imeta', { hasText: '照片資料' }).waitFor();
+  assert.ok(!(await page.textContent('#preview .imeta')).includes('GPS'));
+  // PNG：tEXt、eXIf、tIME 拿掉，影像區塊不動
+  const ihdrEnd = 8 + 25; // 簽名 8 位元組＋IHDR 25 位元組
+  const tagged = Buffer.concat([imgPng.subarray(0, ihdrEnd), pngChunk('tEXt', Buffer.from('Author\0Jiang', 'latin1')), pngChunk('eXIf', exifBlock()), pngChunk('tIME', Buffer.from([7, 232, 5, 6, 7, 8, 9])), imgPng.subarray(ihdrEnd)]);
+  await clear(); await imgAct('exif', f('截圖.png', tagged));
+  await page.locator('#preview .imeta').getByText('文字').first().waitFor();
+  const pr = await convert();
+  assert.equal(pr.name, '截圖_無EXIF.png');
+  assert.ok(pr.data.equals(imgPng), 'PNG 拿掉資料後要跟原本的圖完全一樣');
+});
+await test('浮水印：圖片放右下角、半透明、整面平鋪；文字', async () => {
+  const mark = await canvasImage('image/png', 40, 40, "x.fillStyle='#000';x.fillRect(0,0,w,h)");
+  await imgAct('wmark', f('圖.png', imgPng));
+  await page.selectOption('#wtype', 'image');
+  await page.click('#go'); await status('請先選擇浮水印圖片');
+  await page.setInputFiles('#wimg', [f('印.png', mark)]); await page.locator('#wname', { hasText: '印.png' }).waitFor();
+  await page.selectOption('#wpos', 'br'); await page.selectOption('#wopac', '1'); await page.selectOption('#wangle', '0'); await page.selectOption('#wsize', '0.07');
+  // 寬 400 × 0.07 × 3.5 ＝ 98 px，邊界 200 × 3% ＝ 6 px：黑框在 x 296～394、y 96～194
+  let r = await convert();
+  assert.equal(r.name, '圖_浮水印.png');
+  const at = (x, y) => [x / 400, y / 200];
+  let p = await pixels(r.data, 'image/png', [at(298, 98), at(392, 192), at(345, 145), at(292, 145), at(345, 92), at(397, 197), at(100, 100)]);
+  assert.deepEqual([p.w, p.h], [400, 200]);
+  for (const k of [0, 1, 2]) close(p.at[k], [0, 0, 0], `浮水印內 ${k}`, 10);
+  for (const k of [3, 4, 5]) close(p.at[k], BLUE, `浮水印外 ${k}`, 10);
+  close(p.at[6], RED, '左半不受影響', 10);
+  await page.selectOption('#wopac', '0.5');
+  p = await pixels((await convert()).data, 'image/png', [at(345, 145)]);
+  close(p.at[0], [0, 0, 128], '透明 50%', 6);
+  await page.selectOption('#wpos', 'tile'); await page.selectOption('#wopac', '1');
+  r = await convert();
+  for (const q of [[0, 0, .5, .5], [.5, 0, 1, .5], [0, .5, .5, 1], [.5, .5, 1, 1]]) assert.ok(await countIn(r.data, 'image/png', 'black', q) > 300, `平鋪：每一區都要有浮水印 ${q}`);
+  // 文字：白色字在右下，左上沒有
+  await page.selectOption('#wtype', 'text'); await page.fill('#wtext', 'FileKit 百寶箱');
+  await page.selectOption('#wpos', 'br'); await page.selectOption('#wcolor', '#ffffff'); await page.selectOption('#wangle', '-30');
+  r = await convert();
+  assert.ok(await countIn(r.data, 'image/png', 'white', [.5, .5, 1, 1]) > 100, '右下要有白字');
+  assert.equal(await countIn(r.data, 'image/png', 'white', [0, 0, .5, .5]), 0, '左上不應有字');
+  await page.selectOption('#wangle', '0'); await page.selectOption('#wopac', '0.5');
+});
+await test('HEIC：離線單檔版清楚提示不能用', async () => {
+  await add([f('IMG_0002.HEIC', Buffer.from('not really heic'))]);
+  await page.locator('#list .bad', { hasText: '離線單檔版' }).waitFor();
+  assert.match(await page.textContent('#preview'), /HEIC 需要線上版才能使用/);
+});
+await test('線上版：HEIC 轉 JPG、轉成 AVIF，編解碼器用到才從 codecs/ 下載', async () => {
+  // 用本機伺服器模擬線上版（跟 test-fonts.mjs 一樣），只准連到本機
+  const PORT = +process.env.IMAGE_TEST_PORT || 5197; // 被別的程式佔用時可指定，例如 IMAGE_TEST_PORT=5497
+  const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
+  await new Promise(ok => server.stdout.once('data', ok));
+  const web = await ctx.newPage(), got = [], outside = [];
+  web.on('request', r => { const u = new URL(r.url()); if (!/^(https?|wss?):$/.test(u.protocol)) return; if (u.host !== `127.0.0.1:${PORT}`) outside.push(r.url()); else got.push(u.pathname); });
+  web.on('pageerror', e => errors.push(e.message));
+  try {
+    await web.goto(`http://127.0.0.1:${PORT}/`);
+    assert.ok(!got.some(p => p.startsWith('/codecs/')), '一開始不應下載編解碼器');
+    const down = async () => { const [d] = await Promise.all([web.waitForEvent('download', { timeout: 60000 }), web.click('#go')]); return { name: d.suggestedFilename(), data: fs.readFileSync(await d.path()) }; };
+    const heic = fs.readFileSync('fixtures/colors-no-alpha.heic');
+    await web.setInputFiles('#file', [f('IMG_0003.heic', heic)]);
+    await web.locator('#list .meta', { hasText: '×' }).waitFor({ timeout: 30000 });
+    assert.ok(got.includes('/codecs/heic.js'), '放進 HEIC 才下載解碼器');
+    assert.equal(await web.$eval('#actions input:checked', i => i.value), 'iconv', '只有 HEIC 時預設轉格式');
+    const [w, h] = (await web.textContent('#list .meta')).match(/(\d+)×(\d+)/).slice(1).map(Number);
+    await web.$eval('input[name=iformat][value=jpg]', i => i.click());
+    const jpgOut = await down();
+    assert.equal(jpgOut.name, 'IMG_0003.jpg'); assert.equal(jpgOut.data.subarray(0, 3).toString('hex'), 'ffd8ff');
+    const p = await pixels(jpgOut.data, 'image/jpeg');
+    assert.deepEqual([p.w, p.h], [w, h]);
+    // HEIC 原圖與輸出逐點比對：解碼結果要跟 libheif 一致（JPG 有損，容許小誤差）
+    const heicPng = await web.evaluate(async () => { const c = document.querySelector('#list img'); await c.decode(); const k = document.createElement('canvas'); k.width = c.naturalWidth; k.height = c.naturalHeight; k.getContext('2d').drawImage(c, 0, 0); return k.toDataURL('image/png').split(',')[1]; });
+    const colors = await pixels(Buffer.from(heicPng, 'base64'), 'image/png', [[.1, .1], [.9, .9]]);
+    const jcol = await pixels(jpgOut.data, 'image/jpeg', [[.1, .1], [.9, .9]]);
+    for (const k of [0, 1]) close(jcol.at[k], colors.at[k].slice(0, 3), `HEIC 第 ${k} 點`, 24);
+    assert.ok(new Set(colors.at.map(c => c.join())).size > 1, 'HEIC 解出來不是單一顏色');
+    // 轉成 AVIF：用到才下載編碼器
+    assert.ok(!got.some(p => p.startsWith('/codecs/avif')), '還沒轉 AVIF 不下載編碼器');
+    await web.setInputFiles('#file', [f('圖.png', imgPng)]);
+    await web.$eval('#actions input[value=iconv]', i => i.click());
+    await web.$eval('input[name=iformat][value=avif]', i => i.click());
+    const z = await JSZip.loadAsync((await down()).data);
+    const avif = await z.file('圖.avif').async('nodebuffer');
+    assert.equal(avif.subarray(4, 12).toString('latin1'), 'ftypavif');
+    assert.ok(got.includes('/codecs/avif.js') && got.includes('/codecs/avif_enc.wasm'));
+    const a = await pixels(avif, 'image/avif', [[.25, .5], [.75, .5]]);
+    assert.deepEqual([a.w, a.h], [400, 200]); close(a.at[0], RED, 'AVIF 左'); close(a.at[1], BLUE, 'AVIF 右');
+    assert.deepEqual(outside, [], '只連到本機');
+  } finally { await web.close(); server.kill(); }
+});
+/* ---------- 圖片編輯器 ---------- */
+const peOpen = async (name, buf) => {
+  await add([f(name, buf)]); await page.locator('#list .meta', { hasText: '×' }).first().waitFor();
+  await page.locator('#preview').getByRole('button', { name: /^編輯/ }).click(); await page.locator('#preview .pe-canvas').waitFor();
+};
+const peTab = t => page.getByRole('tab', { name: new RegExp(`^${t}`) }).click();
+const peBtn = t => page.locator('#preview').getByRole('button', { name: new RegExp(`^${t}`) }).first().click();
+const peSave = async (fmtV = 'png') => {
+  await page.selectOption('#preview .pe-acts select', fmtV);
+  const [d] = await Promise.all([page.waitForEvent('download'), peBtn('儲存並下載')]);
+  return { name: d.suggestedFilename(), data: fs.readFileSync(await d.path()) };
+};
+/** 圖片座標 → 螢幕座標 */
+const peAt = async (W, H, x, y) => { const b = await page.locator('#preview .pe-canvas').boundingBox(); return [b.x + x / W * b.width, b.y + y / H * b.height]; };
+const peDrag = async (W, H, a, b) => {
+  await page.mouse.move(...await peAt(W, H, ...a)); await page.mouse.down();
+  await page.mouse.move(...await peAt(W, H, ...b), { steps: 8 }); await page.mouse.up();
+};
+const setInput = (sel, v) => page.locator(sel).first().evaluate((r, v) => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+const rgbaOf = (data, type) => page.evaluate(async ([b, type]) => {
+  const i = new Image(); i.src = `data:${type};base64,${b}`; await i.decode();
+  const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), x = c.getContext('2d'); x.drawImage(i, 0, 0);
+  return [...x.getImageData(0, 0, c.width, c.height).data];
+}, [data.toString('base64'), type]);
+const meanOf = px => { let s = 0, n = 0; for (let i = 0; i < px.length; i += 4) { s += px[i] + px[i + 1] + px[i + 2]; n += 3; } return s / n; };
+const gray = await canvasImage('image/png', 400, 200, "x.fillStyle='#808080';x.fillRect(0,0,w,h)");
+
+await test('圖片編輯器：預覽區按「編輯」進入並加寬；亮度讓平均值變亮；復原後跟原圖相同', async () => {
+  await peOpen('灰.png', gray);
+  assert.equal(await page.$eval('main', m => getComputedStyle(m).maxWidth), 'none', '編輯時加寬');
+  assert.deepEqual(await page.$$eval('#preview .pe-tab', n => n.map(x => x.firstChild.textContent)), ['調整', '濾鏡', '繪圖', '文字', '遮蔽', '圖層', '裁切']);
+  const orig = await rgbaOf(gray, 'image/png');
+  await setInput('#preview input[aria-label=亮度]', 20);
+  let r = await peSave();
+  assert.equal(r.name, '灰_編輯.png');
+  const m = meanOf(await rgbaOf(r.data, 'image/png'));
+  assert.ok(Math.abs(m - (128 + 51)) <= 2, `亮度 +20 後平均 ${m} 應約 179`);
+  await page.keyboard.press('Control+z');
+  r = await peSave();
+  assert.deepEqual(await rgbaOf(r.data, 'image/png'), orig, '復原後要跟原圖一模一樣');
+  await page.keyboard.press('Control+y');
+  assert.ok(Math.abs(meanOf(await rgbaOf((await peSave()).data, 'image/png')) - 179) <= 2, '重做');
+  // 自動色階：灰階 64～192 的漸層拉成 0～255
+  await clear();
+  const ramp = await canvasImage('image/png', 256, 10, "for(let i=0;i<w;i++){const v=64+Math.round(i/2);x.fillStyle=`rgb(${v},${v},${v})`;x.fillRect(i,0,1,h)}");
+  await peOpen('漸層.png', ramp); await peBtn('自動色階');
+  const px = await rgbaOf((await peSave()).data, 'image/png');
+  assert.ok(px[0] <= 3 && px[255 * 4] >= 252, `自動色階後兩端 ${px[0]}、${px[255 * 4]}`);
+});
+await test('圖片編輯器：濾鏡反相、黑白', async () => {
+  await peOpen('圖.png', imgPng); await peTab('濾鏡');
+  await page.locator('#preview').getByRole('button', { name: '反相：反相' }).click();
+  let p = await pixels((await peSave()).data, 'image/png', [[.25, .5], [.75, .5]]);
+  close(p.at[0], [0, 255, 255], '反相後的紅變青', 2); close(p.at[1], [255, 255, 0], '反相後的藍變黃', 2);
+  await page.locator('#preview').getByRole('button', { name: '黑白：標準' }).click();
+  p = await pixels((await peSave()).data, 'image/png', [[.25, .5]]);
+  assert.ok(p.at[0][0] === p.at[0][1] && p.at[0][1] === p.at[0][2], `黑白 ${p.at[0]}`);
+});
+await test('圖片編輯器：筆刷畫在正確位置、圖層可隱藏；馬賽克色塊均勻；文字圖層', async () => {
+  await peOpen('圖.png', imgPng); await peTab('繪圖');
+  await peBtn('筆刷'); await setInput('#preview input[aria-label=顏色]', '#000000'); await setInput('#preview input[aria-label=粗細]', 10);
+  await peDrag(400, 200, [50, 100], [150, 100]);
+  let p = await pixels((await peSave()).data, 'image/png', [[100 / 400, 100 / 200], [100 / 400, 112 / 200], [100 / 400, 50 / 200], [160 / 400, 100 / 200]]);
+  close(p.at[0], [0, 0, 0], '筆畫中間', 10); close(p.at[1], RED, '筆畫下方 12 px', 10); close(p.at[2], RED, '筆畫上方', 10); close(p.at[3], RED, '筆畫終點之後', 10);
+  await peTab('圖層');
+  assert.deepEqual(await page.$$eval('#preview .pe-lname', n => n.map(x => x.firstChild.textContent)), ['文字 1', '繪圖 1', '底圖']);
+  await page.getByLabel('顯示 繪圖 1').uncheck();
+  p = await pixels((await peSave()).data, 'image/png', [[.25, .5]]); close(p.at[0], RED, '隱藏繪圖層後', 10);
+  await page.getByLabel('顯示 繪圖 1').check();
+  // 文字：白字放在 (300, 100)
+  await peTab('文字');
+  await page.getByLabel('文字內容').fill('HELLO'); await setInput('#preview input[aria-label=大小]', 48); await setInput('#preview input[aria-label=描邊粗細]', 0);
+  await page.mouse.click(...await peAt(400, 200, 300, 100));
+  await page.waitForFunction(() => document.querySelector('#preview .pe-head .meta').textContent.includes('已修改'));
+  let r = await peSave();
+  assert.ok(await countIn(r.data, 'image/png', 'white', [.6, .35, .9, .65]) > 100, '文字附近要有白字');
+  assert.equal(await countIn(r.data, 'image/png', 'white', [0, 0, .5, 1]), 0, '左半不應有白字');
+  // 復原文字與筆畫後跟原圖相同
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
+  r = await peSave();
+  assert.deepEqual(await rgbaOf(r.data, 'image/png'), await rgbaOf(imgPng, 'image/png'), '全部復原後要跟原圖相同');
+  // 馬賽克：雜訊圖框選一塊，每個色塊顏色一致、框外不變
+  await page.getByRole('button', { name: /^結束編輯/ }).click();
+  await clear();
+  const noise = await canvasImage('image/png', 400, 200, 'const d=x.createImageData(w,h);for(let i=0;i<d.data.length;i++)d.data[i]=i%4===3?255:Math.random()*255;x.putImageData(d,0,0)');
+  await peOpen('雜訊.png', noise); await peTab('遮蔽');
+  await page.selectOption('#preview select[aria-label=強度]', '0.045'); // 色塊 200 × 0.045 ＝ 9 px
+  await peDrag(400, 200, [40, 40], [130, 130]);
+  await page.waitForFunction(() => document.querySelector('#preview .pe-head .meta').textContent.includes('已修改'));
+  const after = await rgbaOf((await peSave()).data, 'image/png'), before = await rgbaOf(noise, 'image/png');
+  let uneven = 0, blocks = 0;
+  for (let by = 36; by + 9 <= 135; by += 9) for (let bx = 36; bx + 9 <= 135; bx += 9) {
+    blocks++;
+    const ref = (by * 400 + bx) * 4;
+    for (let y = by; y < by + 9; y++) for (let x = bx; x < bx + 9; x++) { const i = (y * 400 + x) * 4; if (Math.abs(after[i] - after[ref]) + Math.abs(after[i + 1] - after[ref + 1]) + Math.abs(after[i + 2] - after[ref + 2]) > 3) { uneven++; y = 1e9; break; } }
+  }
+  assert.ok(blocks >= 100 && uneven === 0, `${blocks} 個色塊中有 ${uneven} 個不均勻`);
+  const outside = [[10, 10], [300, 150], [140, 20]].every(([x, y]) => { const i = (y * 400 + x) * 4; return after[i] === before[i] && after[i + 1] === before[i + 1]; });
+  assert.ok(outside, '框外不受影響');
+  // 筆刷塗抹也能遮
+  await page.selectOption('#preview select[aria-label=範圍]', 'brush');
+  await peDrag(400, 200, [250, 100], [350, 100]);
+  const brushed = await rgbaOf((await peSave()).data, 'image/png');
+  const changed = [[260, 100], [300, 100], [340, 100]].every(([x, y]) => { const i = (y * 400 + x) * 4; return brushed[i] !== before[i] || brushed[i + 1] !== before[i + 1]; });
+  assert.ok(changed, '塗抹的地方要被遮住');
+  await page.getByRole('button', { name: /^結束編輯/ }).click();
+});
+await test('圖片編輯器：貼上圖片圖層、透明度、合併；旋轉、改尺寸；存成 JPG／WebP、放回清單、Ctrl+S', async () => {
+  const mark = await canvasImage('image/png', 40, 40, "x.fillStyle='#000';x.fillRect(0,0,w,h)");
+  await peOpen('圖.png', imgPng); await peTab('圖層');
+  await page.setInputFiles('#preview .pe-panel input[type=file]', [f('印.png', mark)]);
+  await page.locator('#preview .pe-lname', { hasText: '圖片 1' }).waitFor();
+  // 40×40 的黑塊放在正中間：(180, 80)～(220, 120)
+  let p = await pixels((await peSave()).data, 'image/png', [[190 / 400, .5], [175 / 400, .5]]);
+  close(p.at[0], [0, 0, 0], '圖片圖層', 6); close(p.at[1], RED, '圖片圖層外', 6);
+  await setInput('#preview input[aria-label="圖片 1 的不透明度"]', 50);
+  p = await pixels((await peSave()).data, 'image/png', [[190 / 400, .5]]); close(p.at[0], [128, 0, 0], '透明度 50%', 6);
+  await peBtn('合併所有圖層');
+  assert.equal(await page.locator('#preview .pe-layer').count(), 1, '合併成一層');
+  p = await pixels((await peSave()).data, 'image/png', [[190 / 400, .5]]); close(p.at[0], [128, 0, 0], '合併後不變', 6);
+  // 旋轉、改尺寸
+  await peTab('裁切'); await peBtn('向右轉 90°');
+  await page.getByLabel('新的寬度').fill('100'); await page.getByLabel('新的寬度').dispatchEvent('input');
+  assert.equal(await page.getByLabel('新的高度').inputValue(), '200', '維持比例');
+  await peBtn('套用尺寸');
+  let r = await peSave('jpg');
+  assert.equal(r.name, '圖_編輯.jpg'); assert.equal(r.data.subarray(0, 3).toString('hex'), 'ffd8ff');
+  p = await pixels(r.data, 'image/jpeg', [[.5, .2], [.5, .8]]);
+  assert.deepEqual([p.w, p.h], [100, 200]); close(p.at[0], RED, '轉右後上面是紅'); close(p.at[1], BLUE, '轉右後下面是藍');
+  // 裁切框：1:1
+  await page.getByLabel('裁切比例 1:1').click(); await peBtn('套用裁切');
+  r = await peSave('webp');
+  assert.equal(r.name, '圖_編輯.webp'); assert.equal(r.data.subarray(8, 12).toString('latin1'), 'WEBP');
+  p = await pixels(r.data, 'image/webp'); assert.deepEqual([p.w, p.h], [100, 100]);
+  // Ctrl+S 存檔
+  const [d] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  assert.equal(d.suggestedFilename(), '圖_編輯.webp');
+  await peBtn('放回清單');
+  await page.locator('#list .name', { hasText: '圖_編輯.webp' }).waitFor();
+  assert.equal(await page.locator('#list li').count(), 2);
+  await page.selectOption('#preview .pe-acts select', 'png');
 });
 await lab.close();
 
