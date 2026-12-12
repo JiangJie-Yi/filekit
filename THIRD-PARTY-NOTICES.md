@@ -2611,7 +2611,39 @@ THE SOFTWARE.
 - 語言資料 `ocr/lang/eng.traineddata.gz`、`ocr/lang/chi_tra.traineddata.gz`：取自 npm 套件 @tesseract.js-data/eng、@tesseract.js-data/chi_tra 1.0.0（套件本身 MIT），資料來自 tesseract-ocr 的 tessdata_best（Apache-2.0，https://github.com/tesseract-ocr/tessdata_best）。
 - 一併打包進 FileKit.html 的相依套件：wasm-feature-detect（Apache-2.0）、is-url（MIT）、bmp-js（MIT）、idb-keyval（Apache-2.0）。
 
-`ocr/` 內附 tesseract.js 與 tesseract.js-core 的授權全文。Apache-2.0 全文同上方 pdfjs-dist 一節。
+`ocr/` 內附 tesseract.js、tesseract.js-core 與 Leptonica 的授權全文。Apache-2.0 全文同上方 pdfjs-dist 一節。
+
+### Leptonica（tesseract.js-core 內含）
+
+取自 https://github.com/DanBloomberg/leptonica/blob/master/leptonica-license.txt
+
+```
+/*====================================================================*
+ -  Copyright (C) 2001-2020 Leptonica.  All rights reserved.
+ -
+ -  Redistribution and use in source and binary forms, with or without
+ -  modification, are permitted provided that the following conditions
+ -  are met:
+ -  1. Redistributions of source code must retain the above copyright
+ -     notice, this list of conditions and the following disclaimer.
+ -  2. Redistributions in binary form must reproduce the above
+ -     copyright notice, this list of conditions and the following
+ -     disclaimer in the documentation and/or other materials
+ -     provided with the distribution.
+ -
+ -  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS
+ -  ``AS IS'' AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT
+ -  LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR
+ -  A PARTICULAR PURPOSE ARE DISCLAIMED.  IN NO EVENT SHALL ANY
+ -  CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL,
+ -  EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO,
+ -  PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR
+ -  PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY
+ -  OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING
+ -  NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+ -  SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ *====================================================================*/
+```
 
 ## PDF 加密與解密（本專案自行實作，MIT）
 
