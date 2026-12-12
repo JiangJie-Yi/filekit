@@ -1250,6 +1250,9 @@ await test('編輯 Excel：Ctrl+Z／Ctrl+Y 與工具按鈕復原、重做（改�
   let n = 0;
   while (!await page.isDisabled(undoB)) { await page.click(undoB); n++; assert.ok(n <= 101); }
   assert.equal(n, 100); assert.equal(await cell('E2'), '5', '最早的 5 步已經放掉');
+  // 還有沒存的修改：清單清除時會問要不要放棄，這裡答「是」，免得檔案留給下一項測試
+  page.once('dialog', d => d.accept()); await clear();
+  assert.equal(await page.locator('#list .name').count(), 0);
 });
 await lab.close();
 
