@@ -1358,7 +1358,7 @@ await test('3D 格式互轉：STL → STL（二進位、ASCII）、OBJ、GLB、g
   }
 });
 
-await test('3D：OBJ 連同 MTL 與貼圖轉成 GLB、OBJ；FBX 可讀入轉出，但不能輸出', async () => {
+await test('3D：OBJ 連同 MTL 與貼圖轉成 GLB、OBJ；FBX 可讀入（照單位換成 mm）轉出，但不能輸出', async () => {
   const { obj, mtl } = M3.texturedObj();
   await add([f('box.obj', obj), f('box.mtl', mtl), f('wood.png', png)]);
   assert.match(await model3('box.obj'), /10 × 10 × 10 mm，12 個三角面$/);
@@ -1377,8 +1377,12 @@ await test('3D：OBJ 連同 MTL 與貼圖轉成 GLB、OBJ；FBX 可讀入轉出�
   // 少了 MTL 也能讀，清單提醒缺什麼
   await clear(); await add([f('box.obj', obj)]);
   assert.match(await model3('box.obj'), /缺少 box\.mtl/);
-  // FBX：讀入、量尺寸、轉成 STL；輸出格式沒有 FBX
-  await clear(); await add([f('方塊.fbx', M3.cubeFbx())]);
+  // FBX：讀入、量尺寸、轉成 STL；輸出格式沒有 FBX。單位看 UnitScaleFactor（一單位幾公分），沒寫就是公分
+  await clear(); await add([f('公分.fbx', M3.cubeFbx(1)), f('英吋.fbx', M3.cubeFbx(2.54)), f('沒寫.fbx', M3.cubeFbx())]);
+  assert.match(await model3('公分.fbx'), /200 × 200 × 200 mm，12 個三角面/);
+  assert.match(await model3('英吋.fbx'), /508 × 508 × 508 mm，12 個三角面/);
+  assert.match(await model3('沒寫.fbx'), /200 × 200 × 200 mm，12 個三角面/);
+  await clear(); await add([f('方塊.fbx', M3.cubeFbx(0.1))]);
   assert.match(await model3('方塊.fbx'), /20 × 20 × 20 mm，12 個三角面/);
   assert.deepEqual(await stats3(), CUBE_STATS);
   assert.deepEqual(await page.$$eval('input[name=m3format]', n => n.map(i => i.value)), ['stl', 'obj', 'glb', 'gltf', 'ply', '3mf']);

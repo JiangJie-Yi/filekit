@@ -5,9 +5,13 @@ import JSZip from 'jszip';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
-const PORT = 5199;
+// 埠號預設 5199；被別的程式佔用時可指定，例如 TEST_FONTS_PORT=5299 npm test
+const PORT = +process.env.TEST_FONTS_PORT || 5199;
 const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
-await new Promise(ok => server.stdout.once('data', ok));
+await new Promise((ok, no) => {
+  server.stdout.once('data', ok);
+  server.once('exit', code => no(new Error(`本機伺服器沒有啟動（結束碼 ${code}）；埠 ${PORT} 可能被佔用，可用 TEST_FONTS_PORT 換一個`)));
+});
 const browser = await chromium.launch({ channel: 'chrome' });
 const ctx = await browser.newContext({ acceptDownloads: true, viewport: { width: 1400, height: 900 } });
 const page = await ctx.newPage();

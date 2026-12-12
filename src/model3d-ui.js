@@ -20,7 +20,7 @@ export const MODEL_ACTIONS = {
   m3size: { title: '3D 縮放與單位換算', desc: '整體等比縮放，或 mm↔inch 換算，方便 3D 列印', fits: it => it.kind === 'model', go: '開始轉換' },
 };
 export const MODEL_TIPS = {
-  m3conv: 'OBJ 的材質（MTL）與貼圖請跟模型一起放進來。FBX 只能讀入，不能輸出。',
+  m3conv: 'OBJ 的材質（MTL）與貼圖請跟模型一起放進來。FBX 只能讀入，不能輸出；尺寸照檔案記的單位換成 mm。',
   m3size: '尺寸以 mm 計算；STL、OBJ、PLY 本身沒有單位，換算只是把數字乘或除 25.4。',
 };
 

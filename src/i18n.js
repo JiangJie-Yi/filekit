@@ -233,7 +233,7 @@ for (const [zh, e] of Object.entries({
   '3D 格式互轉': 'Convert 3D', 'STL、OBJ、GLB／glTF、PLY、3MF 互轉；FBX 可讀入再轉出': 'STL, OBJ, GLB / glTF, PLY, 3MF; FBX can be read and converted',
   '3D 轉圖片': '3D to images', '正面、側面、上方、等角，存成 PNG 或放進 PDF': 'Front, side, top, isometric; save as PNG or PDF',
   '3D 縮放與單位換算': 'Scale 3D / units', '整體等比縮放，或 mm↔inch 換算，方便 3D 列印': 'Scale evenly or convert mm↔inch for 3D printing',
-  'OBJ 的材質（MTL）與貼圖請跟模型一起放進來。FBX 只能讀入，不能輸出。': 'Add an OBJ’s materials (MTL) and textures together with the model. FBX can be read but not written.',
+  'OBJ 的材質（MTL）與貼圖請跟模型一起放進來。FBX 只能讀入，不能輸出；尺寸照檔案記的單位換成 mm。': 'Add an OBJ’s materials (MTL) and textures together with the model. FBX can be read but not written; its sizes are converted to mm using the file’s units.',
   '尺寸以 mm 計算；STL、OBJ、PLY 本身沒有單位，換算只是把數字乘或除 25.4。': 'Sizes are in mm; STL, OBJ and PLY have no units, so converting just multiplies or divides by 25.4.',
   'STL 存成': 'STL type', '二進位（較小）': 'Binary (smaller)', '文字（ASCII）': 'Text (ASCII)',
   '縮放比例（%）': 'Scale (%)', '單位換算': 'Units', '不換算': 'No conversion',
