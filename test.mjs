@@ -1124,7 +1124,7 @@ await test('文字辨識：離線單檔版會清楚提示不能用', async () =>
   await page.click('#go'); await status('離線單檔版無法使用文字辨識');
 });
 await test('文字辨識：透過本機伺服器取得語言資料，辨識出中英文字', async () => {
-  const PORT = 5207, server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
+  const PORT = +process.env.OCR_TEST_PORT || 5207, server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
   try {
     await new Promise(ok => server.stdout.once('data', ok));
     const web = await ctx.newPage(), outside = [];
@@ -1379,6 +1379,7 @@ await test('編輯 Excel：Ctrl+Z／Ctrl+Y 與工具按鈕復原、重做（改�
   let n = 0;
   while (!await page.isDisabled(undoB)) { await page.click(undoB); n++; assert.ok(n <= 101); }
   assert.equal(n, 100); assert.equal(await cell('E2'), '5', '最早的 5 步已經放掉');
+  page.once('dialog', d => d.accept()); await clear(); // 表格還有沒存的修改：確認後清掉，下一個測試才是空的清單
 });
 await lab.close();
 
