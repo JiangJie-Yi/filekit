@@ -253,7 +253,7 @@ audio.pv-media { background: transparent; margin-top: 24px; }
 .m3v { font-weight: 600; }
 .m3hint { flex-basis: 100%; gap: 14px; color: var(--soft); font-size: .88em; }
 .m3stats .i18n { font-size: .76em; }
-.m3stats .small { margin-left: auto; }
+.m3stats > .small { margin-left: auto; }
 .m3views label { white-space: nowrap; }
 
 /* ---------- 進階 PDF ---------- */
@@ -347,3 +347,14 @@ audio.pv-media { background: transparent; margin-top: 24px; }
 .hcards { grid-template-columns: minmax(0, 1fr); }
 .hcheck { flex-wrap: wrap; }
 .hexpect { flex-basis: 220px; }
+/* 3D 預覽工具列：檢視模式、背景、背面標紅 */
+.m3tools { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.m3seg { display: inline-flex; }
+.m3seg .small { border-radius: 0; margin-left: -1px; }
+.m3seg .small:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+.m3seg .small:last-child { border-radius: 0 6px 6px 0; }
+.m3seg .small[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: var(--on); position: relative; }
+.m3seg .small .i18n, .m3tools > .small .i18n { display: block; margin-left: 0; font-size: .76em; }
+.m3check { gap: 6px; cursor: pointer; }
+.m3tools > .small { margin-left: auto; }
+.m3wire { flex-basis: 100%; }

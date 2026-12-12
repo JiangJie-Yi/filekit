@@ -2,8 +2,9 @@
 // 內部一律用「Z 軸朝上、單位 mm」（3D 列印的習慣）：glTF（Y 朝上、公尺）、OBJ、FBX（Y 朝上）讀入時轉過來，輸出時再轉回去。
 import {
   Group, Mesh, MeshStandardMaterial, Color, Box3, Vector3, Matrix4, BufferGeometry, BufferAttribute, Float32BufferAttribute,
-  LoadingManager, Scene, WebGLRenderer, OrthographicCamera, HemisphereLight, DirectionalLight, SRGBColorSpace, DoubleSide,
+  LoadingManager, Scene, WebGLRenderer, OrthographicCamera, HemisphereLight, DirectionalLight, SRGBColorSpace, DoubleSide, PMREMGenerator,
 } from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { STLLoader } from 'three/examples/jsm/loaders/STLLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 import { MTLLoader } from 'three/examples/jsm/loaders/MTLLoader.js';
@@ -127,7 +128,7 @@ function triangles(root) {
     const keys = new Map(), points = [], map = new Int32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
-      const k = `${v.x.toFixed(4)},${v.y.toFixed(4)},${v.z.toFixed(4)}`;
+      const k = `${Math.round(v.x * 1e4) || 0},${Math.round(v.y * 1e4) || 0},${Math.round(v.z * 1e4) || 0}`; // || 0：-0 跟 0 算同一點
       let n = keys.get(k);
       if (n === undefined) { n = points.length / 3; keys.set(k, n); points.push(v.x, v.y, v.z); }
       map[i] = n;
@@ -300,11 +301,27 @@ export async function exportModel(model, format, name, { scale = 1, unit = 'mm',
 
 /* ---------- 畫面：場景、渲染成圖片 ---------- */
 
-/** 把模型放進有燈光的場景；燈跟著相機走，任何角度都看得清楚。 */
-export function stage(model, camera) {
+const envs = new WeakMap(); // 每個畫布各一份環境光（綁在 WebGL 上，不能共用）
+
+/** 室內環境光：金屬、深色的 PBR 材質（常見於 GLB）沒有它會整個發黑。 */
+function environment(renderer) {
+  let tex = envs.get(renderer);
+  if (!tex) {
+    const pmrem = new PMREMGenerator(renderer), room = new RoomEnvironment();
+    tex = pmrem.fromScene(room, .04).texture;
+    room.dispose(); pmrem.dispose();
+    envs.set(renderer, tex);
+  }
+  return tex;
+}
+export const releaseEnvironment = renderer => { envs.get(renderer)?.dispose(); envs.delete(renderer); };
+
+/** 把模型放進有燈光的場景：環境光＋半球光，再加一盞跟著相機走的燈，任何角度都看得清楚。 */
+export function stage(model, camera, renderer) {
   const scene = new Scene();
-  scene.add(model.root, new HemisphereLight(0xffffff, 0x556b60, 1.6), camera);
-  const sun = new DirectionalLight(0xffffff, 2.2);
+  scene.add(model.root, new HemisphereLight(0xffffff, 0x556b60, 1.1), camera);
+  if (renderer) { scene.environment = environment(renderer); scene.environmentIntensity = .8; }
+  const sun = new DirectionalLight(0xffffff, 1.9);
   sun.position.set(.5, 1, 1.5);
   camera.add(sun);
   model.root.traverse(o => { if (o.isMesh && model.open) for (const m of [o.material].flat()) m.side = DoubleSide; });
@@ -344,7 +361,7 @@ function renderer() {
     const canvas = document.createElement('canvas');
     try { shooter = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true }); }
     catch (e) { console.warn(e); throw fail('瀏覽器無法使用 3D 繪圖（WebGL）'); }
-    canvas.addEventListener('webglcontextlost', () => { shooter = null; });
+    canvas.addEventListener('webglcontextlost', () => { envs.delete(shooter); shooter = null; });
   }
   return shooter;
 }
@@ -355,7 +372,7 @@ function renderer() {
  */
 export async function renderViews(model, { views = ['iso'], size = 1024, transparent = false } = {}) {
   const r = renderer(), camera = new OrthographicCamera(), home = model.root.parent; // 預覽也在用同一個模型，畫完放回去
-  const scene = stage(model, camera);
+  const scene = stage(model, camera, r);
   r.setPixelRatio(1); r.setSize(size, size, false);
   r.setClearColor(0xffffff, transparent ? 0 : 1);
   const out = [];

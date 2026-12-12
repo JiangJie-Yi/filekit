@@ -63,3 +63,40 @@ Connections:  {
 }
 `);
 }
+
+/** 經緯球：rows × cols 格，每格兩個三角形（兩極的三角形退化成線，量封閉時會略過）。r：半徑。 */
+export function sphere(rows, cols, r = 50) {
+  const points = [], tris = [];
+  for (let i = 0; i <= rows; i++) for (let j = 0; j <= cols; j++) {
+    const a = Math.PI * i / rows, b = 2 * Math.PI * j / cols;
+    points.push([r * Math.sin(a) * Math.cos(b), r * Math.sin(a) * Math.sin(b), r * Math.cos(a)]);
+  }
+  const at = (i, j) => i * (cols + 1) + j;
+  for (let i = 0; i < rows; i++) for (let j = 0; j < cols; j++) tris.push([at(i, j), at(i + 1, j), at(i + 1, j + 1)], [at(i, j), at(i + 1, j + 1), at(i, j + 1)]);
+  return { points, tris };
+}
+
+/** 最小的 GLB：一個網格、一個材質（預設是黑色金屬，深色背景上最難看清楚）。點的單位是 mm，寫進檔案換成公尺。 */
+export function glb({ points, tris }, { color = [.02, .02, .02, 1], metallic = 1, roughness = .35 } = {}) {
+  const pos = Buffer.alloc(points.length * 12), idx = Buffer.alloc(tris.length * 12);
+  points.forEach((p, i) => p.forEach((v, k) => pos.writeFloatLE(v / 1000, i * 12 + k * 4)));
+  tris.flat().forEach((v, i) => idx.writeUInt32LE(v, i * 4));
+  const axis = k => points.map(p => p[k] / 1000);
+  const json = {
+    asset: { version: '2.0' }, scene: 0, scenes: [{ nodes: [0] }], nodes: [{ mesh: 0 }],
+    meshes: [{ primitives: [{ attributes: { POSITION: 0 }, indices: 1, material: 0 }] }],
+    materials: [{ pbrMetallicRoughness: { baseColorFactor: color, metallicFactor: metallic, roughnessFactor: roughness } }],
+    buffers: [{ byteLength: pos.length + idx.length }],
+    bufferViews: [{ buffer: 0, byteOffset: 0, byteLength: pos.length, target: 34962 }, { buffer: 0, byteOffset: pos.length, byteLength: idx.length, target: 34963 }],
+    accessors: [
+      { bufferView: 0, componentType: 5126, count: points.length, type: 'VEC3', min: [0, 1, 2].map(k => Math.min(...axis(k))), max: [0, 1, 2].map(k => Math.max(...axis(k))) },
+      { bufferView: 1, componentType: 5125, count: tris.length * 3, type: 'SCALAR' },
+    ],
+  };
+  let text = Buffer.from(JSON.stringify(json));
+  text = Buffer.concat([text, Buffer.alloc((4 - text.length % 4) % 4, 0x20)]);
+  const bin = Buffer.concat([pos, idx]);
+  const head = Buffer.alloc(12); head.write('glTF', 0); head.writeUInt32LE(2, 4); head.writeUInt32LE(12 + 8 + text.length + 8 + bin.length, 8);
+  const chunk = (b, type) => { const h = Buffer.alloc(8); h.writeUInt32LE(b.length, 0); h.write(type, 4); return Buffer.concat([h, b]); };
+  return Buffer.concat([head, chunk(text, 'JSON'), chunk(bin, 'BIN\0')]);
+}

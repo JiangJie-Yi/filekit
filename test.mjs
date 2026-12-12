@@ -1271,7 +1271,7 @@ const stats3 = async name => {
   if (name) await page.locator('#list li .name', { hasText: name }).first().click();
   await page.locator('#preview .m3stats').waitFor();
   if (name) await page.locator('#preview header .name', { hasText: name }).waitFor();
-  return Object.fromEntries(await page.$$eval('#preview .m3row:not(.m3hint)', rows => rows.map(r => [r.querySelector('.m3k').firstChild.textContent, r.querySelector('.m3v').firstChild.textContent])));
+  return Object.fromEntries(await page.$$eval('#preview .m3row:not(.m3hint, .m3tool)', rows => rows.map(r => [r.querySelector('.m3k').firstChild.textContent, r.querySelector('.m3v').firstChild.textContent])));
 };
 const m3format = k => pick(`input[name=m3format][value="${k}"]`);
 const unzip3 = async data => { const z = await JSZip.loadAsync(data), out = {}; for (const e of Object.values(z.files)) if (!e.dir) out[e.name] = await e.async('nodebuffer'); return out; };
@@ -1465,6 +1465,113 @@ await test('3D 轉圖片：正面、側面、上方、等角 PNG 不是空白，
   await page.click('#go'); await status('請至少勾選一個角度');
   for (const v of ['front', 'side', 'top', 'iso']) await page.$eval(`input[name=m3view][value=${v}]`, i => { if (!i.checked) i.click(); });
   await page.selectOption('#m3out', 'png');
+});
+
+await test('3D 預覽：實體／線框／實體＋線框、淺深背景、背面標紅', async () => {
+  await add([f('立方體.stl', cubeStl), f('開口.stl', openStl)]); await model3('開口.stl');
+  await stats3('立方體.stl');
+  const pv = page.locator('#preview canvas.m3canvas');
+  /** 按下工具列的按鈕，等畫面真的重畫過 */
+  const press = async (label, sel = '.m3seg button') => {
+    const n = +await pv.getAttribute('data-frames');
+    await page.locator(`#preview ${sel}`, { hasText: new RegExp(`^${label}`) }).first().click();
+    await page.waitForFunction(n => +document.querySelector('#preview canvas.m3canvas').dataset.frames > n, n);
+  };
+  /** 存下目前畫面，跟先前存的比：回傳不同的像素比例；也數線條色與紅色的像素 */
+  const snap = (name, line) => page.evaluate(([name, line]) => {
+    const c = document.querySelector('#preview canvas.m3canvas'), x = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d', { willReadFrequently: true });
+    x.drawImage(c, 0, 0);
+    const d = x.getImageData(0, 0, c.width, c.height).data, shots = window.m3shots ??= {};
+    const near = (k, rgb) => Math.abs(d[k] - rgb[0]) + Math.abs(d[k + 1] - rgb[1]) + Math.abs(d[k + 2] - rgb[2]) < 60;
+    let lines = 0, red = 0;
+    for (let k = 0; k < d.length; k += 4) { if (line && near(k, line)) lines++; if (d[k] > 170 && d[k + 1] < 110 && d[k + 2] < 100) red++; }
+    const diff = other => { const o = shots[other]; let n = 0; for (let k = 0; k < d.length; k += 4) if (Math.abs(d[k] - o[k]) + Math.abs(d[k + 1] - o[k + 1]) + Math.abs(d[k + 2] - o[k + 2]) > 40) n++; return n / (d.length / 4); };
+    shots[name] = d;
+    return { lines, red, corner: [...d.slice(0, 3)], diff };
+  }, [name, line]).then(r => r);
+  const diff = (a, b) => page.evaluate(([a, b]) => { const s = window.m3shots, x = s[a], y = s[b]; let n = 0; for (let k = 0; k < x.length; k += 4) if (Math.abs(x[k] - y[k]) + Math.abs(x[k + 1] - y[k + 1]) + Math.abs(x[k + 2] - y[k + 2]) > 40) n++; return n / (x.length / 4); }, [a, b]);
+  await press('淺色'); await press('實體');
+  const solid = await snap('solid');
+  assert.ok(solid.corner.every(v => v > 225), `淺色背景：${solid.corner}`);
+  // 線框：跟實體明顯不同，出現線條；立方體每面是平的，對角線省略，只剩 12 條邊
+  await press('線框');
+  const wire = await snap('wire', [31, 41, 37]);
+  assert.ok(await diff('solid', 'wire') > .05, '線框要跟實體明顯不同');
+  assert.ok(wire.lines > 300, `要看得到線條：${wire.lines}`);
+  assert.equal(await pv.getAttribute('data-edges'), '12', '平面上的對角線要省略');
+  await page.locator('#preview .m3wire', { hasText: '線框照三角面畫' }).waitFor();
+  // 實體＋線框：模型上疊線
+  await press('實體＋線框'); await snap('both');
+  assert.ok(await diff('solid', 'both') > .002 && await diff('wire', 'both') > .05, '實體＋線框要跟兩者都不同');
+  // 回到實體：恢復原樣
+  await press('實體'); await snap('again');
+  assert.ok(await diff('solid', 'again') < .002, '切回實體要跟原本一樣');
+  assert.equal(await page.isHidden('#preview .m3wire'), true);
+  // 深色背景
+  await press('深色'); const dark = await snap('dark');
+  assert.ok(dark.corner.every(v => v < 50), `深色背景：${dark.corner}`);
+  await press('淺色');
+  // 背面標紅：開口的立方體看得到內側（紅色），封閉的看不到
+  await page.locator('#list li .name', { hasText: '開口.stl' }).click(); await page.locator('#preview header .name', { hasText: '開口.stl' }).waitFor();
+  await page.waitForFunction(() => +document.querySelector('#preview canvas.m3canvas')?.dataset.frames > 0);
+  const camera = async (x, y) => page.evaluate(([x, y]) => { const c = document.querySelector('#preview canvas.m3canvas'), r = c.getBoundingClientRect(); return [r.x + r.width * x, r.y + r.height * y]; }, [x, y]);
+  // 從上往下看才看得到缺的那一面：往下拖
+  const [cx, cy] = await camera(.5, .5);
+  await page.mouse.move(cx, cy); await page.mouse.down(); await page.mouse.move(cx, cy + 150, { steps: 6 }); await page.mouse.up();
+  const base = (await snap('open')).red; // X 軸本身是紅的
+  await press('背面標紅', '.m3check');
+  const open = await snap('open-red');
+  assert.ok(open.red > base + 200, `看得到內側的紅色：${base} → ${open.red}`);
+  await page.locator('#preview .m3check input').uncheck();
+  await page.waitForTimeout(100); assert.ok((await snap('open-off')).red <= base + 5, '取消後紅色消失');
+  await page.locator('#list li .name', { hasText: '立方體.stl' }).click(); await page.locator('#preview header .name', { hasText: '立方體.stl' }).waitFor();
+  await page.waitForFunction(() => +document.querySelector('#preview canvas.m3canvas')?.dataset.frames > 0);
+  const closedBase = (await snap('closed')).red;
+  await page.locator('#preview .m3check input').check(); await page.waitForTimeout(100);
+  assert.ok((await snap('closed-red')).red <= closedBase + 5, '封閉的模型從外面看不到背面');
+  await page.locator('#preview .m3check input').uncheck();
+  await page.evaluate(() => { localStorage.removeItem('m3mode'); localStorage.removeItem('m3stage'); delete window.m3shots; });
+});
+
+await test('3D 預覽：6 萬面的黑色金屬 GLB 看得清楚，開線框仍可拖曳旋轉', async () => {
+  const ball = M3.glb(M3.sphere(175, 180)); // 63000 個三角面，半徑 50 mm
+  await add([f('黑球.glb', ball)]);
+  assert.match(await model3('黑球.glb'), /100 × 100 × 100 mm，63000 個三角面/);
+  const s = await stats3();
+  assert.equal(s.三角面, '63000'); assert.match(s.體積, /^523\.\d cm³/, '經緯球是封閉的');
+  const pv = page.locator('#preview canvas.m3canvas');
+  const frames = () => pv.getAttribute('data-frames').then(Number);
+  const press = async label => { const n = await frames(); await page.locator('#preview .m3seg button', { hasText: new RegExp(`^${label}`) }).first().click(); await page.waitForFunction(n => +document.querySelector('#preview canvas.m3canvas').dataset.frames > n, n); };
+  // 黑色模型：背景沒選過就自動用淺色，模型跟背景對比清楚；換到深色背景時，實體＋線框的淺色線把模型描出來
+  const glow = () => page.evaluate(() => {
+    const c = document.querySelector('#preview canvas.m3canvas'), x = Object.assign(document.createElement('canvas'), { width: c.width, height: c.height }).getContext('2d', { willReadFrequently: true });
+    x.drawImage(c, 0, 0);
+    const lum = (u, v, s = 40) => { const d = x.getImageData(c.width * u - s / 2, c.height * v - s / 2, s, s).data; let t = 0; for (let k = 0; k < d.length; k += 4) t += (d[k] + d[k + 1] + d[k + 2]) / 3; return t / (d.length / 4); };
+    return { model: lum(.5, .5, 80), bg: lum(.03, .05, 20) };
+  });
+  await page.waitForFunction(() => +document.querySelector('#preview canvas.m3canvas')?.dataset.frames > 0);
+  assert.equal(await page.getAttribute('#preview .m3seg button[data-value=light]', 'aria-pressed'), 'true', '黑色模型預設淺色背景');
+  let g = await glow();
+  assert.ok(g.bg - g.model > 100, `淺背景上看得清楚：模型 ${g.model.toFixed(0)}、背景 ${g.bg.toFixed(0)}`);
+  await press('深色'); await press('實體＋線框');
+  g = await glow();
+  assert.ok(g.model - g.bg > 40, `深背景上用淺色線描出來：模型 ${g.model.toFixed(0)}、背景 ${g.bg.toFixed(0)}`);
+  // 開線框：切換很快，拖曳後畫面持續更新
+  let t = Date.now(); await press('線框'); const toggle = Date.now() - t;
+  assert.ok(toggle < 5000, `切到線框 ${toggle} ms`);
+  assert.ok(+await pv.getAttribute('data-edges') > 60000, '每條邊都畫');
+  const b = await pv.boundingBox(), [t0] = (await pv.getAttribute('data-view')).split(',').map(Number), f0 = await frames();
+  t = Date.now();
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  for (let k = 1; k <= 10; k++) await page.mouse.move(b.x + b.width / 2 + k * 15, b.y + b.height / 2);
+  await page.mouse.up();
+  await page.waitForFunction(n => +document.querySelector('#preview canvas.m3canvas').dataset.frames >= n + 5, f0);
+  const drag = Date.now() - t, [t1] = (await pv.getAttribute('data-view')).split(',').map(Number);
+  assert.ok(Math.abs(t1 - t0) > .2, '拖曳要旋轉');
+  assert.ok(drag < 5000, `拖曳時要持續重畫：${drag} ms`);
+  console.log(`      6 萬面：切到線框 ${toggle} ms，拖曳 10 步並重畫 ${await frames() - f0} 次共 ${drag} ms`);
+  await press('實體');
+  await page.evaluate(() => { localStorage.removeItem('m3mode'); localStorage.removeItem('m3stage'); });
 });
 
 assert.deepEqual(requests, [], '不應有任何網路連線');
