@@ -31,6 +31,8 @@ npm test        # 用本機 Chrome 實際操作並檢查結果
 npm start       # http://localhost:5188
 ```
 
+字型測試會在 5199 埠開本機伺服器；這個埠被別的程式佔用時，用 `TEST_FONTS_PORT` 換一個，例如 `TEST_FONTS_PORT=5299 npm test`（PowerShell：`$env:TEST_FONTS_PORT=5299; npm test`）。
+
 授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 與 MP3 編碼器 LAME 為 LGPL，RAR 解壓縮另有 unRAR 限制），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ## 參與貢獻
