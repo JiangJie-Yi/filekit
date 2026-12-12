@@ -610,6 +610,190 @@ await test('中英並列：介面補英文，文件內容不受影響', async ()
   assert.equal(await page.locator('#preview pre .i18n').count(), 0, '文字檔預覽不加英文');
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
+/* ---------- 影音轉換 ---------- */
+// 素材用程式產生：canvas 畫每秒換色的畫面加雜訊，WebCodecs 編成 H.264＋AAC 的 MP4；另做一個 WAV。
+// 檢查都在另一個 file:// 分頁做：用 Mediabunny 讀格式、編碼、長度，再用 <video>／<audio> 實際播放。
+const lab = await ctx.newPage();
+await lab.goto(pathToFileURL(path.resolve('LICENSE')).href); // file:// 才能用 WebCodecs
+const { build: esbuild } = await import('esbuild');
+await lab.addScriptTag({ content: (await esbuild({ stdin: { contents: "export * from 'mediabunny'", resolveDir: '.' }, bundle: true, format: 'iife', globalName: 'MB', write: false, minify: true, logLevel: 'error' })).outputFiles[0].text });
+const COLORS = [[224, 0, 0], [0, 192, 0], [0, 0, 224], [224, 224, 0]]; // 第 0、1、2、3 秒的底色
+const sampleMp4 = Buffer.from(await lab.evaluate(async colors => {
+  const W = 640, H = 480, FPS = 30, SEC = 4;
+  const c = new OffscreenCanvas(W, H), x = c.getContext('2d');
+  const out = new MB.Output({ format: new MB.Mp4OutputFormat(), target: new MB.BufferTarget() });
+  const video = new MB.CanvasSource(c, { codec: 'avc', bitrate: 6e6 }), audio = new MB.AudioBufferSource({ codec: 'aac', bitrate: 128e3 });
+  out.addVideoTrack(video, { frameRate: FPS }); out.addAudioTrack(audio);
+  await out.start();
+  let seed = 1; const rnd = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let i = 0; i < FPS * SEC; i++) {
+    x.fillStyle = `rgb(${colors[Math.floor(i / FPS)]})`; x.fillRect(0, 0, W, H);
+    for (let k = 0; k < 400; k++) { x.fillStyle = `hsl(${rnd() * 360} 80% 50%)`; x.fillRect(rnd() * W, H / 2 + rnd() * H / 2, 12, 12); } // 下半部雜訊：讓壓縮有東西可省
+    await video.add(i / FPS, 1 / FPS);
+  }
+  const buf = new AudioBuffer({ numberOfChannels: 2, length: 48000 * SEC, sampleRate: 48000 });
+  for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let k = 0; k < d.length; k++) d[k] = .3 * Math.sin(2 * Math.PI * 440 * k / 48000); }
+  await audio.add(buf);
+  await out.finalize();
+  return [...new Uint8Array(out.target.buffer)];
+}, COLORS));
+const wav = (sec, rate = 44100) => { // 16 位元立體聲正弦波
+  const n = sec * rate, b = Buffer.alloc(44 + n * 4);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 4, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 4, 40);
+  for (let k = 0; k < n; k++) { const v = Math.round(9000 * Math.sin(2 * Math.PI * 330 * k / rate)); b.writeInt16LE(v, 44 + k * 4); b.writeInt16LE(v, 46 + k * 4); }
+  return b;
+};
+const sampleWav = wav(3);
+/** 讀出格式、編碼、長度，並實際播放一小段；at：順便取這個時間點畫面上方的顏色 */
+const inspect = (data, at) => lab.evaluate(async ([bytes, at]) => {
+  const blob = new Blob([new Uint8Array(bytes)]);
+  const input = new MB.Input({ source: new MB.BlobSource(blob), formats: MB.ALL_FORMATS });
+  const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
+  const info = { format: (await input.getFormat()).name, duration: await input.computeDuration(), video: v && { codec: v.codec, w: v.displayWidth, h: v.displayHeight }, audio: a && { codec: a.codec } };
+  if (v && at != null) {
+    const shot = await new MB.CanvasSink(v).getCanvas(Math.max(at, await v.getFirstTimestamp()));
+    info.color = [...shot.canvas.getContext('2d').getImageData(shot.canvas.width / 2, 8, 1, 1).data].slice(0, 3);
+  }
+  const player = document.createElement(v ? 'video' : 'audio');
+  player.muted = true; player.src = URL.createObjectURL(blob);
+  await new Promise((ok, no) => { player.onloadedmetadata = ok; player.onerror = () => no(new Error(`無法播放：${player.error?.message}`)); });
+  info.played = await player.play().then(() => new Promise(r => setTimeout(r, 300))).then(() => player.currentTime > 0);
+  info.playerDuration = player.duration; if (v) info.playerSize = [player.videoWidth, player.videoHeight];
+  player.pause(); URL.revokeObjectURL(player.src);
+  return info;
+}, [[...data], at]);
+const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}：${a} 應接近 ${b}`);
+const sameColor = (got, want, what) => assert.ok(got.every((v, i) => Math.abs(v - want[i]) < 60), `${what}：顏色 ${got} 應接近 ${want}`);
+const playable = (info, sec, tol = .15) => {
+  assert.ok(info.played, '要能播放'); near(info.duration, sec, tol, '長度'); near(info.playerDuration, sec, tol + .1, '播放器讀到的長度');
+};
+const mediaReady = name => page.locator('#list li', { hasText: name }).locator('.meta', { hasText: /\d:\d\d\.\d/ }).first().waitFor();
+const vformat = k => pick(`input[name=vformat][value=${k}]`), aformat = k => pick(`input[name=aformat][value=${k}]`);
+
+await test('影片轉格式與壓縮：MP4 → WebM 縮小、→ MOV；WebM 再轉回 MP4', async () => {
+  await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4');
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'vconv', '只有影片時預設轉檔');
+  assert.equal(await page.locator('#list li .meta').first().textContent().then(t => /0:04\.0，640×480/.test(t)), true);
+  await page.locator('#preview video.pv-media').waitFor();
+  assert.equal(await page.textContent('#actions label:has(input[value=vconv]) .a-title .i18n'), 'Convert video');
+  await vformat('webm'); await page.selectOption('#vres', '360'); await page.selectOption('#vqual', 'low');
+  const webm = await convert();
+  assert.equal(webm.name, '素材.webm'); assert.ok(webm.data.length < sampleMp4.length, `壓縮後 ${webm.data.length} 應小於原本 ${sampleMp4.length}`);
+  let i = await inspect(webm.data, 2.5);
+  assert.equal(i.format, 'WebM'); assert.match(i.video.codec, /vp9|vp8|av1/); assert.equal(i.audio.codec, 'opus');
+  assert.deepEqual([i.video.w, i.video.h], [480, 360]); assert.deepEqual(i.playerSize, [480, 360]); playable(i, 4); sameColor(i.color, COLORS[2], '2.5 秒');
+  await vformat('mov'); await page.selectOption('#vres', '0'); await page.selectOption('#vqual', 'medium');
+  const mov = await convert();
+  assert.equal(mov.name, '素材.mov');
+  i = await inspect(mov.data, 0.5);
+  assert.equal(i.format, 'QuickTime File Format'); assert.equal(i.video.codec, 'avc'); assert.equal(i.audio.codec, 'aac');
+  assert.deepEqual([i.video.w, i.video.h], [640, 480]); playable(i, 4); sameColor(i.color, COLORS[0], '0.5 秒');
+  await clear(); await add([f('縮小.webm', webm.data)]); await mediaReady('縮小.webm');
+  await vformat('mp4'); await page.selectOption('#vres', '720');
+  const mp4 = await convert();
+  assert.equal(mp4.name, '縮小.mp4');
+  i = await inspect(mp4.data, 3.5);
+  assert.equal(i.format, 'MP4'); assert.equal(i.video.codec, 'avc'); assert.deepEqual([i.video.w, i.video.h], [480, 360], '不會放大'); playable(i, 4); sameColor(i.color, COLORS[3], '3.5 秒');
+  await vformat('mp4'); await page.selectOption('#vres', '0');
+});
+await test('影片轉音檔：MP3、WAV、M4A', async () => {
+  await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4');
+  await act('aconv');
+  for (const [k, format, codec] of [['mp3', 'MP3', 'mp3'], ['wav', 'WAVE', 'pcm-s16'], ['m4a', 'MP4', 'aac']]) {
+    await aformat(k);
+    assert.equal(await page.isVisible('#abit'), k !== 'wav', 'WAV 不用選音質');
+    const r = await convert();
+    assert.equal(r.name, `素材.${k}`);
+    const i = await inspect(r.data);
+    assert.equal(i.format, format); assert.equal(i.audio.codec, codec); assert.equal(i.video, null, '不應有影像'); playable(i, 4, .2);
+  }
+});
+await test('音檔互轉：WAV → MP3、M4A、OGG、FLAC；MP3 → WAV', async () => {
+  await add([f('鈴聲.wav', sampleWav)]); await mediaReady('鈴聲.wav');
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'aconv', '只有音檔時預設轉成音檔');
+  assert.deepEqual(await page.$$eval('#actions input', n => n.map(i => i.value)), ['aconv', 'clip', 'zip'], '音檔沒有影片才有的動作');
+  await page.locator('#preview audio.pv-media').waitFor();
+  let mp3;
+  for (const [k, format, codec] of [['mp3', 'MP3', 'mp3'], ['m4a', 'MP4', 'aac'], ['ogg', 'Ogg', 'opus'], ['flac', 'FLAC', 'flac']]) {
+    await aformat(k);
+    const r = await convert();
+    assert.equal(r.name, `鈴聲.${k}`);
+    const i = await inspect(r.data);
+    assert.equal(i.format, format); assert.equal(i.audio.codec, codec); playable(i, 3, .2);
+    if (k === 'mp3') mp3 = r.data;
+  }
+  await clear(); await add([f('鈴聲.mp3', mp3)]); await mediaReady('鈴聲.mp3');
+  await aformat('wav');
+  const r = await convert();
+  assert.equal(r.name, '鈴聲.wav');
+  const i = await inspect(r.data);
+  assert.equal(i.format, 'WAVE'); playable(i, 3, .2);
+  await aformat('mp3');
+});
+await test('剪一段：影片與音檔只留起點到終點，格式不變；時間打錯會提醒', async () => {
+  await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4');
+  await page.locator('#preview video.pv-media').waitFor();
+  await act('clip');
+  await page.getByLabel('素材.mp4 的起點').fill('abc'); await page.click('#go'); await status('時間格式不對');
+  await page.getByLabel('素材.mp4 的起點').fill('3'); await page.getByLabel('素材.mp4 的終點').fill('0:01'); await page.click('#go'); await status('終點要在起點之後');
+  await page.getByLabel('素材.mp4 的起點').fill('1'); await page.getByLabel('素材.mp4 的終點').fill('0:03');
+  const r = await convert();
+  assert.equal(r.name, '素材_剪輯.mp4');
+  const i = await inspect(r.data, 0);
+  assert.equal(i.format, 'MP4'); assert.equal(i.video.codec, 'avc'); assert.equal(i.audio.codec, 'aac'); playable(i, 2, .15);
+  sameColor(i.color, COLORS[1], '剪出來的第一個畫面是第 1 秒的綠色');
+  await clear(); await add([f('鈴聲.wav', sampleWav)]); await mediaReady('鈴聲.wav'); await act('clip');
+  await page.getByLabel('鈴聲.wav 的起點').fill('0.5'); await page.getByLabel('鈴聲.wav 的終點').fill('2');
+  const a = await convert();
+  assert.equal(a.name, '鈴聲_剪輯.wav');
+  const j = await inspect(a.data);
+  assert.equal(j.format, 'WAVE'); playable(j, 1.5, .05);
+});
+await test('轉 GIF、擷取畫面', async () => {
+  await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4');
+  const player = page.locator('#preview video.pv-media'); await player.waitFor();
+  await act('gif'); await page.selectOption('#gwidth', '320'); await page.selectOption('#gfps', '10');
+  await page.getByLabel('素材.mp4 的起點').fill('0.5'); await page.getByLabel('素材.mp4 的終點').fill('1.5');
+  const g = await convert();
+  assert.equal(g.name, '素材.gif');
+  const gif = await lab.evaluate(async bytes => {
+    const d = new ImageDecoder({ data: new Uint8Array(bytes), type: 'image/gif' });
+    await d.tracks.ready; await d.completed;
+    const { image } = await d.decode({ frameIndex: 0 });
+    const c = new OffscreenCanvas(image.displayWidth, image.displayHeight), x = c.getContext('2d'); x.drawImage(image, 0, 0);
+    return { frames: d.tracks.selectedTrack.frameCount, w: image.displayWidth, h: image.displayHeight, color: [...x.getImageData(c.width / 2, 4, 1, 1).data].slice(0, 3) };
+  }, [...g.data]);
+  assert.deepEqual([gif.frames, gif.w, gif.h], [10, 320, 240]); sameColor(gif.color, COLORS[0], 'GIF 第一張');
+  // 把預覽停在 2.5 秒，擷取的畫面要是第 2 秒的藍色
+  await page.getByLabel('素材.mp4 的起點').fill(''); await page.getByLabel('素材.mp4 的終點').fill('');
+  await act('frame');
+  await player.evaluate(v => { v.currentTime = 2.5; });
+  await page.locator('#preview .mnow', { hasText: '0:02.5' }).waitFor();
+  const shot = await convert();
+  assert.equal(shot.name, '素材_0-02.5.png');
+  const p = await pixels(shot.data, 'image/png', [[.5, .02]]);
+  assert.deepEqual([p.w, p.h], [640, 480]); sameColor(p.at[0].slice(0, 3), COLORS[2], '擷取的畫面');
+});
+await test('影音：進度條與停止', async () => {
+  await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4');
+  // 完整跑一次，記下途中的進度
+  await page.evaluate(() => { window.seen = []; new MutationObserver(() => seen.push([bar.hidden, bar.value, document.getElementById('status').firstChild?.textContent])).observe(document.getElementById('status'), { childList: true, subtree: true, characterData: true }); });
+  await act('vconv'); await vformat('mov');
+  await convert();
+  const seen = await page.evaluate(() => seen);
+  assert.ok(seen.some(([hidden, v, t]) => !hidden && v > 0 && v < 1 && /^轉換中 [1-9]\d?%$/.test(t)), `途中要顯示進度：${JSON.stringify(seen.slice(0, 8))}`);
+  // 開始後馬上停止
+  await vformat('webm'); await page.selectOption('#vqual', 'high');
+  await page.waitForFunction(() => !go.disabled);
+  await page.evaluate(() => go.click());
+  await page.waitForFunction(() => !bar.hidden && /轉換中 \d+%/.test(document.getElementById('status').textContent));
+  await page.evaluate(() => go.click());
+  await status('已停止');
+  assert.equal(await page.isHidden('#bar'), true);
+  await vformat('mp4'); await page.selectOption('#vqual', 'medium');
+});
+await lab.close();
 assert.deepEqual(requests, [], '不應有任何網路連線');
 console.log('網路連線 0；主控台訊息：', errors.map(e => e.split('\n')[0]));
 await browser.close();

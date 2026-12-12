@@ -61,6 +61,20 @@
           <select id="zlevel"><option value="1">快速</option><option value="5" selected>標準</option><option value="9">最小檔案</option></select></label>
         <label data-for="zip unzip">密碼（可不填）
           <input id="zpass" type="password" autocomplete="new-password"></label>
+        <div class="wide" data-for="vconv"><span class="cap">轉成</span><div id="vformats" class="formats"></div></div>
+        <label data-for="vconv">解析度
+          <select id="vres"><option value="0" selected>原尺寸</option><option value="1080">1080p</option><option value="720">720p</option><option value="480">480p</option><option value="360">360p</option></select></label>
+        <label data-for="vconv">畫質
+          <select id="vqual"><option value="low">較小檔案</option><option value="medium" selected>標準</option><option value="high">高畫質</option></select></label>
+        <div class="wide" data-for="aconv"><span class="cap">轉成</span><div id="aformats" class="formats"></div></div>
+        <label data-for="aconv" data-need="lossyAudio">音質
+          <select id="abit"><option value="128000">128 kbps</option><option value="192000" selected>192 kbps</option><option value="320000">320 kbps</option></select></label>
+        <label data-for="gif">寬度
+          <select id="gwidth"><option value="320">320 px</option><option value="480" selected>480 px</option><option value="640">640 px</option></select></label>
+        <label data-for="gif">每秒張數
+          <select id="gfps"><option value="10" selected>10</option><option value="15">15</option></select></label>
+        <label data-for="frame">存成
+          <select id="fformat"><option value="png" selected>PNG</option><option value="jpg">JPG</option></select></label>
       </section>
       <p id="tip" class="tip" hidden></p>
 

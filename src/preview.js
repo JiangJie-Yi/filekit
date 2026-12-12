@@ -91,3 +91,9 @@ export async function showPreview({ file, name, doc, meta }) {
     if (my === token) body.replaceChildren(el('p', { className: 'pv-empty', textContent: e.message === 'locked' ? '有密碼保護，請先在左邊解鎖' : '無法預覽這個檔案' }));
   }
 }
+
+/** 給其他模組（例如影音）用的預覽框：換到別的檔案時，onLeave 登記的收尾會自動執行。 */
+export function framePreview(name, meta) {
+  const my = reset();
+  return { body: frame(name, meta), alive: () => my === token, onLeave: f => cleanup.push(f) };
+}

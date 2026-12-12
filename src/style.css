@@ -232,3 +232,14 @@ main:has(#preview .ed-word) { max-width: none; }
 .options label > .i18n, .options .cap > .i18n, .results header .i18n { display: block; margin-left: 0; }
 .results header { flex-wrap: wrap; }
 .results header > span { min-width: 8em; }
+/* 影音預覽：播放器加上起訖時間列 */
+.pv-media { display: block; width: 100%; max-height: 100%; margin: 0 auto; background: #000; border-radius: 6px; }
+audio.pv-media { background: transparent; margin-top: 24px; }
+.mcut { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.mcut .mfield { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.mcut label { flex: none; display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+.mcut .small .i18n { display: block; margin-left: 0; font-size: .76em; }
+.mcut .mtime { width: 6.5em; font: inherit; font-variant-numeric: tabular-nums; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: inherit; }
+.mcut .mtime.bad { border-color: #c0392b; }
+.mcut .mnow { color: var(--soft); font-variant-numeric: tabular-nums; }
+.mcut label > .i18n, .mcut .mnow .i18n { font-size: .76em; }

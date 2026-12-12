@@ -8,7 +8,10 @@
 - **PDF 轉成其他格式**：JPG、PNG、WebP、Word（.docx）、TXT
 - **壓縮**：檔案或整個資料夾打包成 ZIP 或 7z，可加密碼（RAR 是商業格式，只能解開）
 - **解壓縮**：ZIP、RAR、7z、tar、gz 等，有密碼也可以；解出的檔案能直接預覽或放回清單繼續處理
-- **右邊預覽**：PDF、圖片、Word、TXT
+- **影片轉檔、壓縮**：MP4、WebM、MOV 互轉，可調解析度與畫質讓檔案變小
+- **轉成音檔**：取出影片的聲音，或 MP3、WAV、M4A、OGG、FLAC 互轉
+- **剪一段、轉 GIF、擷取畫面**：在預覽上設定起點與終點，只保留那一段或做成 GIF；把播放中的畫面存成圖片
+- **右邊預覽**：PDF、圖片、Word、TXT、影片、音檔
 - **編輯 Word、Excel**：點 .docx 直接改字，點 .xlsx 改儲存格數字、文字或公式；格式、圖片、表格原樣保留，存成新檔下載
 - **舊版 .doc、.xls**：可預覽、編輯、轉 PDF，或轉成新版 .docx、.xlsx（.doc 只讀出文字與表格）
 
@@ -27,7 +30,7 @@ npm test        # 用本機 Chrome 實際操作並檢查結果
 npm start       # http://localhost:5188
 ```
 
-授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 為 LGPL，RAR 解壓縮另有 unRAR 限制），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 與 MP3 編碼器 LAME 為 LGPL，RAR 解壓縮另有 unRAR 限制），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ## 參與貢獻
 

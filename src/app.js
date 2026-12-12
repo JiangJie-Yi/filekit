@@ -10,6 +10,7 @@ import { showPreview, clearPreview } from './preview.js';
 import { openEditor } from './edit.js';
 import { docToDocx, xlsToXlsx } from './legacy.js';
 import { installFonts } from './fonts.js';
+import { MEDIA_ACTIONS, MEDIA_TIPS, mediaKind, isMedia, loadMedia, showMedia, mediaJobs, mediaNeeds, mediaLabel, setupMediaOptions } from './media-ui.js';
 // 介面中英並列由 i18n-boot.js 負責：它放在頁面結構後面、大塊資料前面，第一張畫面就有英文
 
 const $ = id => document.getElementById(id);
@@ -21,13 +22,14 @@ const say = (text, bad) => { $('status').textContent = text; $('status').classNa
 const IMAGE = /\.(jpe?g|jfif|png|webp|gif|bmp|svg|avif)$/i;
 const kindOf = f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf' ? 'pdf'
   : IMAGE.test(f.name) ? 'image' : /\.docx?$/i.test(f.name) ? 'word' : /\.xlsx?$/i.test(f.name) ? 'excel'
-  : /\.txt$/i.test(f.name) ? 'text' : ARCHIVE.test(f.name) ? 'archive' : 'other';
-const LABEL = { pdf: 'PDF', word: 'Word', excel: 'Excel', text: 'TXT', archive: '壓縮檔', other: '檔案', folder: '資料夾' };
+  : /\.txt$/i.test(f.name) ? 'text' : ARCHIVE.test(f.name) ? 'archive' : mediaKind(f) ?? 'other';
+const LABEL = { pdf: 'PDF', word: 'Word', excel: 'Excel', text: 'TXT', archive: '壓縮檔', other: '檔案', folder: '資料夾', video: '影片', audio: '音訊' };
 
 const FORMATS = { jpg: ['JPG', 'image/jpeg'], png: ['PNG', 'image/png'], webp: ['WebP', 'image/webp'], docx: ['Word'], txt: ['TXT'] };
 const ACTIONS = {
   pdf: { title: '轉成 PDF', desc: '圖片、Word、TXT、PDF 合併或轉成 PDF，也能拆頁、旋轉', fits: it => /pdf|image|word|text/.test(it.kind), go: '開始轉換' },
   image: { title: 'PDF 轉成其他格式', desc: '轉成 JPG、PNG、WebP、Word 或 TXT', fits: it => it.kind === 'pdf', go: '開始轉換' },
+  ...MEDIA_ACTIONS,
   zip: { title: '壓縮', desc: '打包成 ZIP 或 7z，可加密碼', fits: () => true, go: '開始壓縮' },
   upgrade: { title: '轉成新版 Word／Excel', desc: '把舊版 .doc、.xls 存成 .docx、.xlsx', fits: it => !!it.legacy, go: '開始轉換' },
   unzip: { title: '解壓縮', desc: '解開 ZIP、RAR、7z 等壓縮檔', fits: it => it.kind === 'archive', go: '開始解壓縮' },
@@ -53,11 +55,12 @@ function select(it) {
   if (it && /word|text|excel/.test(it.kind)) installFonts(); // 預覽文件時才登記開源字型
   for (const li of document.querySelectorAll('#list li')) li.setAttribute('aria-current', li.item === it);
   if (!it) return clearPreview(items.length ? '點左邊清單中的檔案，就會在這裡預覽' : '把檔案拖進左邊，這裡就會顯示預覽');
-  const meta = [sizeText(it.size ?? it.file.size), it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`].filter(Boolean).join('，');
+  const meta = [sizeText(it.size ?? it.file.size), it.info, it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`].filter(Boolean).join('，');
   if (it.kind === 'folder') return clearPreview(`資料夾「${it.name}」，${meta}，可以壓縮`);
   if (it.kind === 'archive') return clearPreview('壓縮檔要先解壓縮，解開後點檔名就能預覽');
   if (it.legacy && (it.loading || it.error)) return clearPreview(it.error ?? '讀取舊版檔案中…');
   if (it.kind === 'pdf' && !it.doc) return clearPreview(it.error ?? (it.unlock ? '有密碼保護，請先在左邊解鎖' : '讀取中…'));
+  if (isMedia(it)) return showMedia(it, meta);
   if (it.kind === 'word' || it.kind === 'excel') {
     clearPreview('開啟中…');
     const pane = el('div', { className: 'ed-pane' });
@@ -81,6 +84,8 @@ function pickAction() {
     const kinds = new Set(items.filter(it => !it.error).map(it => it.kind));
     action = kinds.size && [...kinds].every(k => k === 'archive') ? 'unzip'
       : kinds.size && [...kinds].every(k => k === 'pdf') ? 'image'
+      : kinds.size && [...kinds].every(k => k === 'video') ? 'vconv'
+      : kinds.size && [...kinds].every(k => k === 'video' || k === 'audio') ? 'aconv'
       : ok.includes('upgrade') && items.every(it => it.error || it.legacy && it.kind === 'excel') ? 'upgrade'
       : [...kinds].some(k => /image|word|text/.test(k)) ? 'pdf' : ok.includes('zip') ? 'zip' : null;
   }
@@ -104,6 +109,7 @@ function draw() {
     raster: /jpg|png|webp/.test(format), lossy: /jpg|webp/.test(format),
     pictures: has('image') || has('text'),
     sized: fitting().length > 0,
+    ...mediaNeeds(),
   };
   for (const n of document.querySelectorAll('#options [data-for]')) {
     n.hidden = !n.dataset.for.split(' ').includes(action) || (n.dataset.need && !need[n.dataset.need]);
@@ -117,6 +123,7 @@ function draw() {
     image: '每個 PDF 可以各自填要轉的頁碼，不填就是全部。',
     zip: zformat === 'zip' && $('zpass').value ? 'ZIP 加密使用 AES-256。Windows 內建的解壓縮打不開加密 ZIP，對方需要 7-Zip 或 WinRAR。' : 'RAR 是商業格式，只能解開不能製作；要更小的檔案請選 7z。',
     unzip: '分割壓縮檔（例如 part1.rar、part2.rar）請一次全部放進來。',
+    ...MEDIA_TIPS,
   };
   $('tip').textContent = tips[action] ?? ''; $('tip').hidden = !tips[action];
   $('runbar').hidden = !action;
@@ -144,7 +151,7 @@ function drawList() {
     ? { item: active.closest('li').item, sel: active.type === 'password' ? 'input[type=password]' : '.range', at: active.selectionStart } : null;
   $('list').replaceChildren(...items.map((it, i) => {
     const info = el('div', { className: 'info' }, el('div', { className: 'name', textContent: it.name, title: it.name }));
-    const meta = el('div', { className: 'meta', textContent: [sizeText(it.size ?? it.file.size), it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`, it.legacy && `舊版 ${it.kind === 'word' ? '.doc' : '.xls'}`, it.dirty && '已修改', it.loading && !it.unlock && '讀取中…'].filter(Boolean).join('，') });
+    const meta = el('div', { className: 'meta', textContent: [sizeText(it.size ?? it.file.size), it.info, it.pages && `${it.pages} 頁`, it.kind === 'folder' && `${it.files.length} 個檔案`, it.legacy && `舊版 ${it.kind === 'word' ? '.doc' : '.xls'}`, it.dirty && '已修改', it.loading && !it.unlock && '讀取中…'].filter(Boolean).join('，') });
     if (it.error) { meta.textContent = it.error; meta.classList.add('bad'); }
     else if (action && !use.has(it)) meta.textContent += '　・這個動作用不到';
     if (it.unlock) {
@@ -239,6 +246,7 @@ function addEntries(entries) {
 }
 
 async function load(it) {
+  if (isMedia(it)) return loadMedia(it, () => { draw(); if (selected === it) select(it); });
   if (it.kind === 'image') {
     it.url = URL.createObjectURL(it.file);
     it.thumb = el('img', { src: it.url, alt: '' });
@@ -457,7 +465,7 @@ async function run() {
   try {
     if (action === 'unzip') await unzip(list);
     else {
-      await { image: fromPdf, pdf: toPdf, zip, upgrade }[action](list, out, notes);
+      await { image: fromPdf, pdf: toPdf, zip, upgrade, ...mediaJobs({ stopped: () => stop, say }) }[action](list, out, notes);
       if (stop) say('已停止，沒有存檔');
       else if (!out.length) say(['沒有產生檔案', ...notes].join('\n'), true);
       else {
@@ -467,7 +475,7 @@ async function run() {
           const z = new JSZip();
           for (const [n, b] of out) z.file(n, b, { compression: /\.txt$/.test(n) ? 'DEFLATE' : 'STORE' });
           blob = await z.generateAsync({ type: 'blob' });
-          saved = `${stem(list[0].name)}_${action === 'pdf' ? 'PDF' : action === 'upgrade' ? '新版' : FORMATS[format][0]}.zip`;
+          saved = `${stem(list[0].name)}_${action === 'pdf' ? 'PDF' : action === 'upgrade' ? '新版' : mediaLabel(action) ?? FORMATS[format][0]}.zip`;
         }
         save(blob, saved);
         say([`完成，已下載 ${saved}（${out.length > 1 ? `${out.length} 個檔案，` : ''}${sizeText(blob.size)}）`, ...notes].join('\n'));
@@ -518,6 +526,7 @@ for (const id of ['dpi', 'quality', 'size', 'margin', 'split', 'zlevel']) {
 if (FORMATS[store('format')]) format = store('format');
 
 segmented($('formats'), 'format', FORMATS, format, k => { format = k; store('format', k); draw(); });
+setupMediaOptions(() => draw());
 segmented($('zformats'), 'zformat', { zip: ['ZIP'], '7z': ['7z'] }, zformat, k => { zformat = k; draw(); });
 draw();
 select(null);
