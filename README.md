@@ -37,13 +37,30 @@
 ```
 npm install
 npm run build   # 產生 FileKit.html
+npm run check   # TypeScript 型別檢查
 npm test        # 用本機 Chrome 實際操作並檢查結果
 npm start       # http://localhost:5188
 ```
 
-字型測試會在 5199 埠開本機伺服器；這個埠被別的程式佔用時，用 `TEST_FONTS_PORT` 換一個，例如 `TEST_FONTS_PORT=5299 npm test`（PowerShell：`$env:TEST_FONTS_PORT=5299; npm test`）。
+測試會開幾個本機伺服器；埠被別的程式佔用時，可以用環境變數換：字型測試 `TEST_FONTS_PORT`（預設 5199）、文字辨識 `OCR_TEST_PORT`（5207）、圖片編解碼器 `IMAGE_TEST_PORT`（5197）。例如 PowerShell：`$env:TEST_FONTS_PORT=5299; npm test`。
 
-授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 與 MP3 編碼器 LAME 為 LGPL，RAR 解壓縮另有 unRAR 限制），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
+程式架構（React＋TypeScript）：
+
+```
+src/
+  main.tsx            進入點：接手建置時預先畫好的頁面
+  prerender.tsx       建置時把主頁畫成 HTML（由 prerender.mjs 呼叫）
+  index.html          頁面樣板（樣式、內嵌資料、程式放進來的位置）
+  app/                主頁：App.tsx（版面）、store.ts（清單與執行）、features.ts（功能清單）、types.ts（Feature 介面）
+  features/           每個功能一個資料夾，各自匯出一個 Feature（動作、設定欄位 Options.tsx、讀檔、預覽、工作）與英文對照 en.ts
+    convert/ pdf/ image/ media/ model3d/ data/ archive/ office/
+  i18n/               中英並列：共用字串、<T> 元件、各功能字串的登記順序
+  shared/             共用：dom.ts（小工具）、preview.ts（預覽區）、fonts.ts、textlayer.ts
+  styles/             樣式與插畫（插畫由 art/make-art.mjs 產生）
+```
+
+新增功能：在 `src/features/` 開一個資料夾，匯出一個 `Feature`，再登記到 `src/app/features.ts`。src 底下的模組載入時不能碰瀏覽器（`document`、`window`），要用到時才碰，因為建置時會在 Node 裡先畫一次主頁。
+
 授權：本專案以 [MIT 授權](LICENSE) 開源，歡迎自由使用、修改與散布。內含的第三方套件與字型依各自授權（7-Zip 與 MP3 編碼器 LAME 為 LGPL，RAR 解壓縮另有 unRAR 限制）。線上版另有兩個用到才下載、不在單檔內的編解碼器：HEIC 解碼器 libheif-js（LGPL-3.0）與 AVIF 編碼器 @jsquash/avif（Apache-2.0），見 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)。
 
 ## 參與貢獻

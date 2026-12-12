@@ -1,12 +1,12 @@
 // 產生插圖：介面綠色為主、奶油與炭灰為輔的扁平手繪風，元素少、留白多。全部是本專案原創圖案。
-//   src/art.css        配色變數、動作圖示與預覽提示（CSS mask，跟著主題換色）
-//   src/art-hero.svg   空白拖放區的百寶箱（內嵌 SVG，顏色用 CSS 變數）
-//   src/art-logo.svg   左上角 LOGO（內嵌 SVG）
-//   src/favicon.txt    分頁圖示（固定顏色）
+//   src/styles/art.css        配色變數、動作圖示與預覽提示（CSS mask，跟著主題換色）
+//   src/styles/art-hero.svg   空白拖放區的百寶箱（內嵌 SVG，顏色用 CSS 變數）
+//   src/styles/art-logo.svg   左上角 LOGO（內嵌 SVG）
+//   src/styles/favicon.txt    分頁圖示（固定顏色）
 // 修改後執行：node art/make-art.mjs，再 npm run build
 import fs from 'node:fs';
 
-const out = (name, text) => fs.writeFileSync(new URL(`../src/${name}`, import.meta.url), text);
+const out = (name, text) => fs.writeFileSync(new URL(`../src/styles/${name}`, import.meta.url), text);
 
 // 線條只帶一點點起伏：看得出手畫，但乾淨不雜亂
 const wobble = (id, k = 1.4) => `<filter id="${id}" x="-8%" y="-8%" width="116%" height="116%"><feTurbulence type="fractalNoise" baseFrequency=".018" numOctaves="1" seed="3"/><feDisplacementMap in="SourceGraphic" scale="${k}"/></filter>`;
