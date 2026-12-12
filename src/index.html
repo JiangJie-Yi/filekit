@@ -75,6 +75,45 @@
           <select id="gfps"><option value="10" selected>10</option><option value="15">15</option></select></label>
         <label data-for="frame">存成
           <select id="fformat"><option value="png" selected>PNG</option><option value="jpg">JPG</option></select></label>
+        <!-- 進階 PDF -->
+        <label data-for="compress">壓縮程度
+          <select id="cmplevel"><option value="light">輕度（畫質優先）</option><option value="medium" selected>標準</option><option value="strong">強力（檔案最小）</option></select></label>
+        <label data-for="protect">開啟密碼
+          <input id="ppass" type="password" autocomplete="new-password"></label>
+        <label data-for="protect">權限密碼（可不填）
+          <input id="powner" type="password" autocomplete="new-password"></label>
+        <div class="wide checks" data-for="protect"><span class="cap">允許</span>
+          <label><input id="pprint" type="checkbox" checked>列印</label><label><input id="pcopy" type="checkbox" checked>複製文字</label><label><input id="pedit" type="checkbox" checked>修改與註解</label></div>
+        <label data-for="unprotect">目前的密碼
+          <input id="upass" type="password" autocomplete="off" placeholder="解鎖時輸入過就不用再填"></label>
+        <label data-for="watermark">浮水印
+          <select id="wmkind"><option value="text" selected>文字</option><option value="image">圖片</option></select></label>
+        <label data-for="watermark" data-need="wmText">文字
+          <input id="wmtext" type="text" autocomplete="off" value="機密 CONFIDENTIAL"></label>
+        <label data-for="watermark" data-need="wmImage">圖片
+          <input id="wmimg" type="file" accept="image/*"></label>
+        <label data-for="watermark">位置
+          <select id="wmpos"><option value="center" selected>正中央</option><option value="tile">滿版重複</option><option value="tl">左上</option><option value="tr">右上</option><option value="bl">左下</option><option value="br">右下</option></select></label>
+        <label data-for="watermark">大小
+          <select id="wmsize"><option value="s">小</option><option value="m" selected>中</option><option value="l">大</option></select></label>
+        <label data-for="watermark">不透明度
+          <select id="wmop"><option value="0.15">15%</option><option value="0.3" selected>30%</option><option value="0.5">50%</option><option value="0.8">80%</option><option value="1">100%</option></select></label>
+        <label data-for="watermark">角度
+          <select id="wmangle"><option value="0">水平</option><option value="30">30°</option><option value="45" selected>45°</option><option value="90">直立 90°</option><option value="-45">-45°</option></select></label>
+        <label data-for="watermark" data-need="wmText">顏色
+          <select id="wmcolor"><option value="gray" selected>灰</option><option value="red">紅</option><option value="blue">藍</option><option value="black">黑</option></select></label>
+        <label data-for="pagenum">格式
+          <select id="pnfmt"><option value="n" selected>1</option><option value="dash">- 1 -</option><option value="slash">1 / N</option><option value="zh">第 1 頁／共 N 頁</option><option value="en">Page 1 of N</option></select></label>
+        <label data-for="pagenum">位置
+          <select id="pnpos"><option value="bc" selected>下方置中</option><option value="br">右下</option><option value="bl">左下</option><option value="tc">上方置中</option><option value="tr">右上</option><option value="tl">左上</option></select></label>
+        <label data-for="pagenum">起始頁碼
+          <input id="pnstart" type="number" min="0" step="1" value="1"></label>
+        <label data-for="pagenum">字級
+          <select id="pnsize"><option value="9">小</option><option value="11" selected>中</option><option value="14">大</option></select></label>
+        <div class="wide checks" data-for="form"><label><input id="fflat" type="checkbox">攤平表單（存檔後欄位變成一般內容，不能再修改）</label></div>
+        <label data-for="ocr">語言
+          <select id="ocrlang"><option value="chi_tra+eng" selected>中文＋英文</option><option value="chi_tra">中文</option><option value="eng">英文</option></select></label>
+        <div class="wide checks" data-for="ocr"><label><input id="ocrtxt" type="checkbox" checked>另存 TXT 文字檔</label></div>
       </section>
       <p id="tip" class="tip" hidden></p>
 

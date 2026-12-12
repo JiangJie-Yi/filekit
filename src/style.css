@@ -243,3 +243,28 @@ audio.pv-media { background: transparent; margin-top: 24px; }
 .mcut .mtime.bad { border-color: #c0392b; }
 .mcut .mnow { color: var(--soft); font-variant-numeric: tabular-nums; }
 .mcut label > .i18n, .mcut .mnow .i18n { font-size: .76em; }
+
+/* ---------- 進階 PDF ---------- */
+.options input[type=number] { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: var(--ink); }
+.options input[type=file] { padding: 8px 0; height: auto; font-size: 14px; }
+.options .checks { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 18px; font-size: 14px; color: var(--soft); }
+.options .checks .cap { width: 100%; margin: 0; }
+.options .checks label { display: inline-flex; align-items: center; gap: 6px; color: var(--ink); }
+.options .checks input { display: inline-block; width: 18px; height: 18px; margin: 0; accent-color: var(--accent); }
+.sg-bar { padding: 12px 16px 0; border-bottom: 1px solid var(--line); max-height: 50%; overflow: auto; flex: none; }
+.sg-note { margin: 0 0 12px; padding: 8px 12px; background: var(--tint); border-radius: 6px; font-size: 14px; color: var(--ink); }
+.fm-note { margin: 12px 16px; }
+.sg-tools { display: flex; flex-direction: column; gap: 8px; margin-bottom: 12px; }
+.sg-pad { width: 100%; max-width: 360px; aspect-ratio: 3 / 1; background: #fff; border: 1px dashed var(--line); border-radius: 6px; touch-action: none; cursor: crosshair; }
+.sg-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+.sg-where { min-width: 96px; text-align: center; font-size: 14px; color: var(--soft); }
+.sg-page { touch-action: none; user-select: none; }
+.sg-box { position: absolute; outline: 2px dashed var(--accent); outline-offset: 1px; cursor: move; touch-action: none; }
+.sg-box img { display: block; width: 100%; height: 100%; pointer-events: none; }
+.sg-grip { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; background: var(--accent); border: 2px solid #fff; border-radius: 50%; cursor: nwse-resize; }
+.sg-del { position: absolute; right: -10px; top: -12px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: var(--bad); color: #fff; font-size: 12px; line-height: 22px; }
+.fm-list { display: flex; flex-direction: column; gap: 10px; }
+.fm-row { display: grid; grid-template-columns: minmax(80px, 30%) 1fr; align-items: center; gap: 10px; font-size: 14px; }
+.fm-name { color: var(--soft); overflow-wrap: anywhere; }
+.fm-row textarea { min-height: 64px; background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; color: var(--ink); font: inherit; }
+.fm-check input { justify-self: start; width: 18px; height: 18px; accent-color: var(--accent); }
