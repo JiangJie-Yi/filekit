@@ -20,7 +20,7 @@ import JSZip from 'jszip';
 export const MODEL_EXT = /\.(stl|obj|glb|gltf|ply|3mf|fbx)$/i;
 export const OUT_FORMATS = { stl: 'STL', obj: 'OBJ', glb: 'GLB', gltf: 'glTF', ply: 'PLY', '3mf': '3MF' };
 const Y_UP = /^(gltf|glb|obj|fbx)$/; // 這些格式慣用 Y 軸朝上
-const MM_PER = { micron: .001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 };
+const MM_PER = { micron: .001, millimeter: 1, centimeter: 10, inch: 25.4, foot: 304.8, meter: 1000 }; // 3MF 的單位
 const BASE = 0x7fbf9f; // 沒有材質時的顏色：介面的淺綠
 
 const base = name => decodeURI(name).split(/[\\/]/).pop().toLowerCase();
@@ -81,7 +81,12 @@ export async function loadModel(file, find = () => null) {
         const name = Object.keys(files).find(n => /^3D\//i.test(n)) ?? Object.keys(files)[0];
         unit = MM_PER[strFromU8(files[name]).match(/<model[^>]*\bunit="(\w+)"/)?.[1]] ?? 1;
       } catch { /* 讀不到就當 mm */ }
-    } else if (format === 'fbx') obj = new FBXLoader(manager).parse(buf, '');
+    } else if (format === 'fbx') {
+      obj = new FBXLoader(manager).parse(buf, '');
+      // FBX 的 UnitScaleFactor 是「一單位幾公分」，沒寫就是公分（FBX 預設）；Z 朝上的檔案 three 已先轉成 Y 朝上
+      const cm = +obj.userData.unitScaleFactor;
+      unit = (cm > 0 ? cm : 1) * 10;
+    }
     else throw fail('不支援這種 3D 格式');
   } catch (e) {
     for (const u of urls) URL.revokeObjectURL(u);

@@ -26,8 +26,8 @@ export function texturedObj() {
   return { obj: Buffer.from(obj + '\n'), mtl: Buffer.from('newmtl wood\nKd 1 1 1\nmap_Kd textures/wood.png\n') };
 }
 
-/** 最小的 ASCII FBX：一個 20 mm 方塊（四邊形面）。 */
-export function cubeFbx() {
+/** 最小的 ASCII FBX：邊長 20 單位的方塊（四邊形面）。unit：UnitScaleFactor（一單位幾公分），不給就不寫。 */
+export function cubeFbx(unit) {
   const verts = CUBE.points.flat().join(',');
   const idx = QUADS.flatMap(q => [q[0], q[1], q[2], ~q[3]]).join(',');
   return Buffer.from(`; FBX 7.3.0 project file
@@ -36,7 +36,10 @@ FBXHeaderExtension:  {
 	FBXVersion: 7300
 }
 GlobalSettings:  {
-	Version: 1000
+	Version: 1000${unit == null ? '' : `
+	Properties70:  {
+		P: "UnitScaleFactor", "double", "Number", "",${unit}
+	}`}
 }
 Objects:  {
 	Geometry: 1000, "Geometry::cube", "Mesh" {
