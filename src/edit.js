@@ -695,6 +695,7 @@ async function saveExcel(it) {
     put(zip, 'xl/workbook.xml', book);
     if (zip.file('xl/calcChain.xml')) {
       zip.remove('xl/calcChain.xml');
+      const rels = await xml(zip, 'xl/_rels/workbook.xml.rels');
       for (const r of [...rels.getElementsByTagName('Relationship')]) if (/calcChain/.test(r.getAttribute('Target'))) r.remove();
       put(zip, 'xl/_rels/workbook.xml.rels', rels);
       const types = await xml(zip, '[Content_Types].xml');

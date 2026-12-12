@@ -5,7 +5,7 @@ import JSZip from 'jszip';
 import fs from 'node:fs';
 import assert from 'node:assert/strict';
 
-const PORT = 5199;
+const PORT = +process.env.FONT_TEST_PORT || 5199; // 5199 被別的程式占用時可以換
 const server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
 await new Promise(ok => server.stdout.once('data', ok));
 const browser = await chromium.launch({ channel: 'chrome' });
