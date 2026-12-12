@@ -1024,7 +1024,9 @@ await test('移除其他工具加密的 PDF（AES-128、RC4、AES-256，含物�
   await pages(2); await act('unprotect');
   assert.equal((await PDFDocument.load((await convert()).data)).getPageCount(), 2);
   // qpdf 產生的檔案：開啟密碼、權限密碼都能解開
-  for (const [file, user, owner] of [['locked-aes128.pdf', 'user-128', 'own-128'], ['locked-rc4.pdf', 'user-rc4', 'own-rc4'], ['locked-aes256.pdf', '使用者256', 'own-256']]) {
+  for (const [file, user, owner] of [['locked-aes128.pdf', 'user-128', 'own-128'], ['locked-rc4.pdf', 'user-rc4', 'own-rc4'], ['locked-aes256.pdf', '使用者256', 'own-256'],
+    // AES-256 雜湊輪數的邊界：舊版少算一輪時，a 會說密碼不對、b 會用錯的金鑰解出亂碼
+    ['locked-aes256-r6a.pdf', '使用者 r6', 'own-r6'], ['locked-aes256-r6b.pdf', '使用者 r6', 'own-r6']]) {
     for (const pw of [user, owner]) {
       await clear(); await add([f(file, fs.readFileSync(`fixtures/${file}`))]);
       await page.fill('#list input[type=password]', user); await page.click('#list form button');
