@@ -30,6 +30,14 @@ const out = html.replace('/*I18N*/', () => i18n).replace('/*CODE*/', () => app);
 fs.writeFileSync('FileKit.html', out);
 fs.writeFileSync('index.html', out); // 網站首頁直接就是 App，不用轉址（內容相同，git 只存一份）
 console.log('FileKit.html', (fs.statSync('FileKit.html').size / 1e6).toFixed(1), 'MB');
+// 大型編解碼器（HEIC 解碼、AVIF 編碼）：線上版放在 codecs/，用到才下載；離線單檔版沒有
+fs.mkdirSync('codecs', { recursive: true });
+for (const name of ['heic', 'avif']) {
+  await build({ entryPoints: [`src/codecs/${name}.js`], bundle: true, minify: true, format: 'esm', outfile: `codecs/${name}.js`,
+    target: 'chrome110', charset: 'utf8', logLevel: 'error', external: ['fs', 'path', 'module', 'url', 'worker_threads', 'crypto'] });
+}
+fs.copyFileSync('node_modules/@jsquash/avif/codec/enc/avif_enc.wasm', 'codecs/avif_enc.wasm');
+console.log('codecs/', fs.readdirSync('codecs').map(f => `${f} ${(fs.statSync(`codecs/${f}`).size / 1e6).toFixed(1)} MB`).join('，'));
 const { buildFonts } = await import('./fonts.mjs');
 const fonts = buildFonts();
 console.log('fonts/', fonts.files, '個字型檔', (fonts.size / 1e6).toFixed(1), 'MB');

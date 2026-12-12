@@ -243,3 +243,25 @@ audio.pv-media { background: transparent; margin-top: 24px; }
 .mcut .mtime.bad { border-color: #c0392b; }
 .mcut .mnow { color: var(--soft); font-variant-numeric: tabular-nums; }
 .mcut label > .i18n, .mcut .mnow .i18n { font-size: .76em; }
+/* 圖片工具：照片資料、裁切框、浮水印圖片 */
+.imeta { margin: 14px auto 0; max-width: 520px; font-size: 13px; }
+.imeta h3 { margin: 0 0 6px; font-size: 14px; }
+.imeta dl { display: grid; grid-template-columns: max-content 1fr; gap: 3px 12px; margin: 0; }
+.imeta dt { color: var(--soft); }
+.imeta dd { margin: 0; overflow-wrap: anywhere; }
+.ic-stage { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; overflow: hidden; touch-action: none; user-select: none; }
+.ic-stage .pv-img { max-height: calc(100vh - 330px); min-height: 0; }
+.ic-box { position: absolute; box-sizing: border-box; border: 2px solid #fff; outline: 1px solid rgba(0, 0, 0, .6); box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); cursor: move; }
+.ic-box:focus-visible { outline: 3px solid var(--accent); }
+.ic-h { position: absolute; width: 16px; height: 16px; background: #fff; border: 1px solid rgba(0, 0, 0, .6); border-radius: 3px; }
+.ic-nw { left: -2px; top: -2px; cursor: nwse-resize; } .ic-se { right: -2px; bottom: -2px; cursor: nwse-resize; }
+.ic-ne { right: -2px; top: -2px; cursor: nesw-resize; } .ic-sw { left: -2px; bottom: -2px; cursor: nesw-resize; }
+.icrop { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.icrop .cap { display: inline; margin: 0 4px 0 0; }
+.icrop .small[aria-pressed=true] { border-color: var(--accent); background: var(--tint); color: var(--accent); }
+.icrop .ic-size { margin-left: auto; color: var(--soft); font-variant-numeric: tabular-nums; }
+.icrop .small .i18n, .icrop .ic-size .i18n { display: block; margin-left: 0; font-size: .76em; }
+.wpick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.wpick .cap { width: 100%; margin: 0; }
+.wname { font-size: 13px; color: var(--soft); overflow-wrap: anywhere; }
+.wname.bad { color: #c0392b; }
