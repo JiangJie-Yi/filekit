@@ -104,7 +104,8 @@ async function hash6(pw, salt, udata, r) {
     const e = await cbcEncryptRaw(k.subarray(0, 16), k.subarray(16, 32), k1);
     let mod = 0; for (let j = 0; j < 16; j++) mod += e[j];
     k = await sha([256, 384, 512][mod % 3], e);
-    if (i >= 63 && e[e.length - 1] <= i - 32) break;
+    // 規格的「輪數」從 1 算起：做完第 i+1 輪後，最後一個位元組 ≤ 輪數 − 32 才停（少算一輪會有約 3% 的密碼與其他軟體對不上）
+    if (i >= 63 && e[e.length - 1] <= i + 1 - 32) break;
   }
   return k.subarray(0, 32);
 }
