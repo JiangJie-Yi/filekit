@@ -577,6 +577,25 @@ await test('編輯 Excel：改數字、文字、公式，樣式保留', async ()
   assert.match(cell('B2'), /s="2"/); assert.doesNotMatch(cell('B4'), /<v>/);
   await page.setViewportSize({ width: 1000, height: 800 });
 });
+await test('編輯 Excel：有計算順序表（calcChain）的檔案也能存檔，存檔後拿掉 calcChain', async () => {
+  const z = await JSZip.loadAsync(fs.readFileSync('fixtures/sample.xlsx'));
+  z.file('xl/calcChain.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><calcChain xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><c r="D2" i="1"/></calcChain>');
+  const rels = await z.file('xl/_rels/workbook.xml.rels').async('string');
+  z.file('xl/_rels/workbook.xml.rels', rels.replace('</Relationships>', '<Relationship Id="rIdCalc" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/calcChain" Target="calcChain.xml"/></Relationships>'));
+  const types = await z.file('[Content_Types].xml').async('string');
+  z.file('[Content_Types].xml', types.replace('</Types>', '<Override PartName="/xl/calcChain.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.calcChain+xml"/></Types>'));
+  await add([f('計算.xlsx', await z.generateAsync({ type: 'nodebuffer' }))]);
+  await page.locator('#preview td[data-ref=A1]').getByText('品項').waitFor();
+  await page.click('#preview td[data-ref=C2]'); await page.keyboard.type('9'); await page.keyboard.press('Enter');
+  const [d] = await Promise.all([page.waitForEvent('download'), page.click('#esave')]);
+  assert.equal(d.suggestedFilename(), '計算_已編輯.xlsx');
+  const out = await JSZip.loadAsync(fs.readFileSync(await d.path()));
+  assert.equal(out.file('xl/calcChain.xml'), null);
+  assert.doesNotMatch(await out.file('xl/_rels/workbook.xml.rels').async('string'), /calcChain/);
+  assert.doesNotMatch(await out.file('[Content_Types].xml').async('string'), /calcChain/);
+  assert.match(await out.file('xl/workbook.xml').async('string'), /fullCalcOnLoad="1"/);
+  assert.match((await out.file('xl/worksheets/sheet1.xml').async('string')).match(/<c r="C2"[^>]*?(?:\/>|>.*?<\/c>)/)[0], /<v>9<\/v>/);
+});
 await test('停止', async () => {
   await add([f('x.pdf', doc3)]); await pages(3); await fmt('png'); await page.selectOption('#dpi', '300');
   await page.waitForFunction(() => !go.disabled); await page.evaluate(() => { go.click(); go.click(); });
