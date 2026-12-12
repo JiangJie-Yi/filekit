@@ -346,6 +346,25 @@ await test('解壓縮 RAR4、RAR5、壞檔', async () => {
   await page.click('#go'); await page.getByText('解出 7 個檔案').waitFor(); await status('壞.zip');
   assert.ok(await page.isVisible('text=sample/testdir/test.txt'));
 });
+await test('解壓縮 Mac 的 DMG 與 iOS 的 IPA，再轉成 ZIP', async () => {
+  // IPA 就是 ZIP：裡面是 Payload/App.app
+  const ipa = new JSZip(); ipa.file('Payload/Demo.app/Info.plist', '<plist><dict><key>CFBundleName</key><string>Demo</string></dict></plist>');
+  await clear(); await add([f('Demo.ipa', await ipa.generateAsync({ type: 'nodebuffer' }))]);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'unzip');
+  await page.click('#go'); await page.getByText('解出 1 個檔案').waitFor();
+  // DMG：用公開的開源軟體 Rectangle 的官方 DMG（不放進版控，見 .gitignore；沒有就略過）
+  const dmg = 'fixtures/dmg/Rectangle2.0.5.dmg';
+  if (!fs.existsSync(dmg)) return console.log('  （略過 DMG：沒有 fixtures/dmg/Rectangle2.0.5.dmg）');
+  await clear(); await add([f('Rectangle2.0.5.dmg', fs.readFileSync(dmg))]);
+  assert.equal(await page.$eval('#actions input:checked', i => i.value), 'unzip');
+  await page.click('#go'); await page.getByText(/解出 \d+ 個檔案/).waitFor({ timeout: 60000 });
+  const [all] = await Promise.all([page.waitForEvent('download'), page.getByText('全部下載').click()]);
+  const back = await JSZip.loadAsync(fs.readFileSync(await all.path()));
+  const plist = Object.keys(back.files).find(p => p.endsWith('Rectangle.app/Contents/Info.plist'));
+  assert.ok(plist, Object.keys(back.files).slice(0, 10).join(', '));
+  assert.match(await back.file(plist).async('string'), /CFBundleName/);
+  assert.ok(Object.keys(back.files).some(p => p.endsWith('Contents/MacOS/Rectangle')));
+});
 await test('右半邊預覽：PDF 逐頁、圖片、Word、TXT、解壓縮的檔案', async () => {
   await page.setViewportSize({ width: 1400, height: 900 });
   await add([f('預覽.pdf', doc3)]); await pages(3);

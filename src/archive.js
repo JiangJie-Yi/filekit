@@ -14,7 +14,7 @@ function call(job, transfer = []) {
   return new Promise((ok, no) => { const id = ++seq; waiting.set(id, { ok, no }); worker.postMessage({ ...job, id }, transfer); });
 }
 
-export const ARCHIVE = /\.(zip|rar|7z|tar|gz|tgz|bz2|tbz2?|xz|txz|zst|cab|iso|arj|lzh|lha|wim|z\d\d|r\d\d|\d{3})$/i;
+export const ARCHIVE = /\.(zip|rar|7z|tar|gz|tgz|bz2|tbz2?|xz|txz|zst|cab|iso|dmg|ipa|arj|lzh|lha|wim|z\d\d|r\d\d|\d{3})$/i;
 export const ARCHIVE_LIMIT = 1.5e9;
 
 /** entries：[{ file, path }] → Blob */

@@ -32,7 +32,7 @@ const ACTIONS = {
   ...MEDIA_ACTIONS,
   zip: { title: '壓縮', desc: '打包成 ZIP 或 7z，可加密碼', fits: () => true, go: '開始壓縮' },
   upgrade: { title: '轉成新版 Word／Excel', desc: '把舊版 .doc、.xls 存成 .docx、.xlsx', fits: it => !!it.legacy, go: '開始轉換' },
-  unzip: { title: '解壓縮', desc: '解開 ZIP、RAR、7z 等壓縮檔', fits: it => it.kind === 'archive', go: '開始解壓縮' },
+  unzip: { title: '解壓縮', desc: '解開 ZIP、RAR、7z、Mac 的 DMG 等壓縮檔', fits: it => it.kind === 'archive', go: '開始解壓縮' },
 };
 
 const items = [];

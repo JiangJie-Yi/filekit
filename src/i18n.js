@@ -14,7 +14,7 @@ const EN = new Map(Object.entries({
   '轉成 JPG、PNG、WebP、Word 或 TXT': 'To JPG, PNG, WebP, Word or TXT',
   '打包成 ZIP 或 7z，可加密碼': 'Pack as ZIP or 7z, with optional password',
   '把舊版 .doc、.xls 存成 .docx、.xlsx': 'Save old .doc / .xls as .docx / .xlsx',
-  '解開 ZIP、RAR、7z 等壓縮檔': 'Open ZIP, RAR, 7z and other archives',
+  '解開 ZIP、RAR、7z、Mac 的 DMG 等壓縮檔': 'Open ZIP, RAR, 7z, Mac DMG and other archives',
   '開始': 'Start', '開始轉換': 'Convert', '開始壓縮': 'Compress', '開始解壓縮': 'Extract', '停止': 'Stop', '處理中…': 'Working…',
   // 設定
   '轉成': 'Format', '解析度': 'Resolution', '畫質': 'Quality', '輸出': 'Output', '旋轉': 'Rotate', '頁面大小': 'Page size',
