@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import * as D from 'docx';
 import { sampleDocx } from './fixtures/make-docx.mjs';
 import { sampleDoc, sampleDocTable, sampleXls } from './fixtures/make-legacy.mjs';
+import { spawn } from 'node:child_process';
 
 const shots = process.env.OUT;
 const browser = await chromium.launch({ channel: 'chrome' });
@@ -825,6 +826,203 @@ await test('解壓縮出來的影片、音檔可以直接預覽播放', async ()
   near(await page.$eval('#preview audio.pv-media', m => m.duration), 3, .05, '音檔長度');
   assert.equal(await page.locator('#preview video').count(), 0, '換檔後舊的播放器要拿掉');
   await page.getByTitle('預覽 影音/壞掉.mp4').click(); await page.locator('#preview .pv-empty', { hasText: '瀏覽器無法播放這個檔案' }).waitFor();
+});
+/* ---------- 進階 PDF：壓縮、密碼、浮水印、頁碼、簽名、取出圖片、表單、OCR ---------- */
+const pdfText = async (name, data, n) => { // 把輸出的 PDF 放回清單轉成 TXT，確認文字抽得出來
+  await clear(); await add([f(name, data)]); await pages(n); await fmt('txt');
+  const t = (await convert()).data.toString(); await clear(); return t;
+};
+const noisePng = async (w, h) => Buffer.from(await page.evaluate(([w, h]) => {
+  const c = Object.assign(document.createElement('canvas'), { width: w, height: h }), x = c.getContext('2d'), d = x.createImageData(w, h);
+  for (let i = 0; i < d.data.length; i += 4) { const p = i / 4, u = p % w, v = p / w | 0; d.data[i] = u * 255 / w + Math.random() * 40; d.data[i + 1] = v * 255 / h + Math.random() * 40; d.data[i + 2] = 128 + Math.random() * 60; d.data[i + 3] = 255; }
+  x.putImageData(d, 0, 0); return c.toDataURL('image/png').split(',')[1];
+}, [w, h]), 'base64');
+const sameImage = (a, b) => page.evaluate(async ([a, b]) => {
+  const load = async s => { const i = new Image(); i.src = s; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }); const x = c.getContext('2d'); x.drawImage(i, 0, 0); return [i.width, i.height, x.getImageData(0, 0, i.width, i.height).data]; };
+  const [p, q] = [await load(a), await load(b)];
+  if (p[0] !== q[0] || p[1] !== q[1]) return `尺寸不同 ${p[0]}x${p[1]} / ${q[0]}x${q[1]}`;
+  for (let i = 0; i < p[2].length; i++) if (p[2][i] !== q[2][i]) return `第 ${i} 個值不同`;
+  return 'same';
+}, [a, b]);
+const dataUrl = (buf, type) => `data:${type};base64,${buf.toString('base64')}`;
+
+await test('壓縮 PDF：檔案變小，文字仍可抽取', async () => {
+  const src = await PDFDocument.load(doc3), big = await src.embedPng(await noisePng(1800, 1200));
+  src.getPage(0).drawImage(big, { x: 50, y: 300, width: 300, height: 200 });
+  const before = Buffer.from(await src.save());
+  await add([f('大檔.pdf', before)]); await pages(3); await act('compress');
+  assert.equal(await page.$eval('#go', b => b.firstChild.textContent), '開始壓縮');
+  const r = await convert();
+  assert.equal(r.name, '大檔_壓縮.pdf');
+  assert.ok(r.data.length < before.length * 0.6, `${before.length} → ${r.data.length}`);
+  await status('小了');
+  const t = await pdfText('小檔.pdf', r.data, 3);
+  for (const i of [1, 2, 3]) assert.match(t, new RegExp(`第${i}頁 中文 Page`));
+});
+await test('加密碼：沒有密碼打不開、有密碼打得開；移除密碼', async () => {
+  await add([f('報告.pdf', doc3)]); await pages(3); await act('protect');
+  await page.click('#go'); await status('請輸入開啟密碼');
+  await page.fill('#ppass', '開門 pw123'); await page.fill('#powner', 'owner-456'); await page.uncheck('#pcopy');
+  const r = await convert(); assert.equal(r.name, '報告_加密.pdf');
+  assert.match(r.data.toString('latin1'), /\/AESV3/);
+  await assert.rejects(PDFDocument.load(r.data), /encrypted/i);
+  await page.fill('#ppass', ''); await page.fill('#powner', ''); await page.check('#pcopy');
+  // 放回清單：要密碼、密碼錯打不開、密碼對才看得到內容
+  await clear(); await add([f('鎖.pdf', r.data)]);
+  await page.locator('#list input[type=password]').waitFor();
+  await page.fill('#list input[type=password]', 'wrong'); await page.click('#list form button');
+  await page.getByPlaceholder('密碼不對').fill('開門 pw123'); await page.click('#list form button');
+  await pages(3); await fmt('txt');
+  assert.match((await convert()).data.toString(), /第2頁 中文 Page/);
+  // 只有開啟密碼時，照檔案的權限：不允許複製就不能取出圖片
+  await act('images'); await page.click('#go'); await status('權限不允許取出內容');
+  // 權限密碼也能移除密碼；移除後的檔案不用密碼
+  await act('unprotect'); await page.fill('#upass', 'nope'); await page.click('#go'); await status('密碼不對');
+  await page.fill('#upass', 'owner-456');
+  const u = await convert(); assert.equal(u.name, '鎖_解密.pdf');
+  assert.equal((await PDFDocument.load(u.data)).getPageCount(), 3);
+  await page.fill('#upass', '');
+  assert.match(await pdfText('解開.pdf', u.data, 3), /第3頁 中文 Page/);
+});
+await test('移除其他工具加密的 PDF（AES-128、RC4、AES-256，含物件資料流）的密碼', async () => {
+  await add([f('locked.pdf', fs.readFileSync('fixtures/locked.pdf'))]);
+  await page.fill('#list input[type=password]', 'test123'); await page.click('#list form button');
+  await pages(2); await act('unprotect');
+  assert.equal((await PDFDocument.load((await convert()).data)).getPageCount(), 2);
+  // qpdf 產生的檔案：開啟密碼、權限密碼都能解開
+  for (const [file, user, owner] of [['locked-aes128.pdf', 'user-128', 'own-128'], ['locked-rc4.pdf', 'user-rc4', 'own-rc4'], ['locked-aes256.pdf', '使用者256', 'own-256']]) {
+    for (const pw of [user, owner]) {
+      await clear(); await add([f(file, fs.readFileSync(`fixtures/${file}`))]);
+      await page.fill('#list input[type=password]', user); await page.click('#list form button');
+      await pages(1); await act('unprotect'); await page.fill('#upass', pw === owner ? owner : '');
+      const u = await convert();
+      const doc = await PDFDocument.load(u.data);
+      assert.equal(doc.getTitle(), '加密測試 Title', `${file} 的標題要解密`);
+      assert.match(await pdfText('解開.pdf', u.data, 1), /中文測試/, `${file} 用 ${pw}`);
+    }
+  }
+});
+await test('浮水印與頁碼：文字抽得出來', async () => {
+  await add([f('報告.pdf', doc3)]); await pages(3); await act('watermark');
+  await page.fill('#wmtext', '機密文件 SECRET'); await page.selectOption('#wmpos', 'center'); await page.selectOption('#wmangle', '45');
+  const w = await convert(); assert.equal(w.name, '報告_浮水印.pdf');
+  await clear(); await add([f('w.pdf', w.data)]); await pages(3); await act('pagenum');
+  await page.selectOption('#pnfmt', 'zh'); await page.fill('#pnstart', '5');
+  const n = await convert(); await page.fill('#pnstart', '1');
+  const t = await pdfText('n.pdf', n.data, 3);
+  assert.equal(t.match(/機密文件 ?SECRET/g)?.length, 3, t);
+  for (const k of [5, 6, 7]) assert.match(t, new RegExp(`第 ?${k} ?頁／共 ?7 ?頁`));
+  assert.match(t, /第2頁 中文 Page/);
+  // 浮水印真的畫在頁面中央（灰色）
+  await add([f('n.pdf', n.data)]); await pages(3); await fmt('png'); await range('n.pdf', '2');
+  // 45° 斜放的灰字：沿著對角線取樣，要有一些點是灰色
+  const diag = Array.from({ length: 40 }, (_, i) => [0.3 + i * 0.01, 0.5 + (0.5 - (0.3 + i * 0.01)) * 0.707]);
+  const px = await pixels((await convert()).data, 'image/png', diag);
+  assert.ok(px.at.filter(p => p[0] < 240 && Math.abs(p[0] - p[2]) < 12).length > 4, `中央要有灰色浮水印 ${JSON.stringify(px.at)}`);
+});
+await test('簽名：上傳簽名圖、拖到指定位置，像素出現在對的地方', async () => {
+  await add([f('合約.pdf', doc3)]); await pages(3); await act('sign');
+  await page.locator('#preview .sg-note', { hasText: '不是數位憑證' }).waitFor();
+  await page.click('#go'); await status('還沒有放簽名');
+  // 手寫一筆再清掉，改用上傳的紅色簽名圖
+  const pad = await page.locator('.sg-pad').boundingBox();
+  await page.mouse.move(pad.x + 20, pad.y + 20); await page.mouse.down(); await page.mouse.move(pad.x + 120, pad.y + 60, { steps: 5 }); await page.mouse.up();
+  await page.waitForFunction(() => !document.querySelector('.sg-row button.strong').disabled);
+  const red = Buffer.from(await page.evaluate(() => { const c = Object.assign(document.createElement('canvas'), { width: 200, height: 100 }), x = c.getContext('2d'); x.fillStyle = '#e00000'; x.fillRect(0, 0, 200, 100); return c.toDataURL('image/png').split(',')[1]; }), 'base64');
+  await page.setInputFiles('#preview input[type=file]', [f('簽名.png', red, 'image/png')]);
+  await page.getByLabel('下一頁').click(); await page.locator('.sg-where', { hasText: '第 2 / 3 頁' }).waitFor();
+  await page.getByRole('button', { name: '放到這一頁' }).click();
+  const box = page.locator('.sg-box'); await box.waitFor();
+  await page.evaluate(() => scrollTo(0, 0)); // 整頁都在畫面內，滑鼠才拖得到
+  await page.locator('.sg-page').evaluate(n => n.scrollIntoView({ block: 'center' }));
+  const fig = await page.locator('.sg-page').boundingBox(), b = await box.boundingBox();
+  // 拖到左上角附近，再把右下角往外拉大
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2); await page.mouse.down();
+  await page.mouse.move(fig.x + fig.width * 0.25, fig.y + fig.height * 0.2, { steps: 8 }); await page.mouse.up();
+  await box.evaluate(n => n.scrollIntoView({ block: 'center' }));
+  const g = await page.locator('.sg-grip').boundingBox();
+  assert.ok(g.y > 0 && g.y + g.height < 800, `右下角要在畫面內 ${JSON.stringify(g)}`);
+  await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2); await page.mouse.down(); await page.mouse.move(g.x + 40, g.y + 40, { steps: 4 }); await page.mouse.up();
+  const at = await box.evaluate(n => ['left', 'top', 'width', 'height'].map(k => parseFloat(n.style[k]) / 100));
+  assert.ok(at[2] > 0.3, `拉大後寬度 ${at[2]}`);
+  const r = await convert(); assert.equal(r.name, '合約_簽名.pdf');
+  await clear(); await add([f('s.pdf', r.data)]); await pages(3); await fmt('png'); await range('s.pdf', '2');
+  const [cx, cy] = [at[0] + at[2] / 2, at[1] + at[3] / 2];
+  const px = await pixels((await convert()).data, 'image/png', [[cx, cy], [at[0] + 0.01, at[1] + 0.01], [at[0] + at[2] - 0.01, at[1] + at[3] - 0.01], [cx, Math.min(0.98, at[1] + at[3] + 0.03)], [Math.max(0.01, at[0] - 0.03), cy]]);
+  for (const p of px.at.slice(0, 3)) assert.ok(p[0] > 200 && p[1] < 60 && p[2] < 60, `簽名範圍內要是紅色 ${p}`);
+  for (const p of px.at.slice(3)) assert.ok(!(p[0] > 200 && p[1] < 60), `簽名範圍外不是紅色 ${p}`);
+  await range('s.pdf', '1');
+  assert.ok(!(await pixels((await convert()).data, 'image/png', [[cx, cy]])).at[0].every((v, i) => i === 3 || (i ? v < 60 : v > 200)), '第 1 頁不應有簽名');
+});
+await test('取出圖片：和原圖一致', async () => {
+  const doc = await PDFDocument.create(), pg = doc.addPage([400, 400]);
+  pg.drawImage(await doc.embedJpg(Uint8Array.from(jpg)), { x: 0, y: 200, width: 200, height: 100 });
+  pg.drawImage(await doc.embedPng(Uint8Array.from(png)), { x: 0, y: 0, width: 200, height: 100 });
+  const p2 = doc.addPage([400, 400]); p2.drawImage(await doc.embedPng(await noisePng(64, 48)), { x: 10, y: 10, width: 64, height: 48 });
+  await add([f('相簿.pdf', Buffer.from(await doc.save()))]); await pages(2); await act('images');
+  const z = await convert(); assert.equal(z.name, '相簿_圖片.zip');
+  const zip = await JSZip.loadAsync(z.data);
+  assert.deepEqual(Object.keys(zip.files).sort(), ['第1頁_1.jpg', '第1頁_2.png', '第2頁_1.png']);
+  assert.ok((await zip.file('第1頁_1.jpg').async('nodebuffer')).equals(jpg), 'JPEG 要和原檔一模一樣');
+  assert.equal(await sameImage(dataUrl(await zip.file('第1頁_2.png').async('nodebuffer'), 'image/png'), dataUrl(png, 'image/png')), 'same');
+});
+await test('填寫表單：文字、勾選、下拉，可攤平', async () => {
+  const doc = await PDFDocument.create(), pg = doc.addPage([500, 400]), form = doc.getForm();
+  form.createTextField('姓名').addToPage(pg, { x: 50, y: 300, width: 300, height: 30 });
+  form.createCheckBox('同意').addToPage(pg, { x: 50, y: 250, width: 20, height: 20 });
+  const city = form.createDropdown('城市'); city.addOptions(['Taipei', 'Tokyo', 'Paris']); city.addToPage(pg, { x: 50, y: 200, width: 200, height: 30 });
+  const src = Buffer.from(await doc.save());
+  await add([f('申請表.pdf', src)]); await pages(1); await act('form');
+  await page.getByLabel('姓名').fill('王小明 Wang'); await page.getByLabel('同意').check(); await page.getByLabel('城市').selectOption('Tokyo');
+  const r = await convert(); assert.equal(r.name, '申請表_表單.pdf');
+  const got = (await PDFDocument.load(r.data)).getForm();
+  assert.equal(got.getTextField('姓名').getText(), '王小明 Wang');
+  assert.equal(got.getCheckBox('同意').isChecked(), true);
+  assert.deepEqual(got.getDropdown('城市').getSelected(), ['Tokyo']);
+  await page.check('#fflat');
+  const flat = await convert();
+  assert.equal((await PDFDocument.load(flat.data)).getForm().getFields().length, 0, '攤平後沒有欄位');
+  await page.uncheck('#fflat');
+  await clear(); await add([f('flat.pdf', flat.data)]); await pages(1); await fmt('png');
+  const px = await pixels((await convert()).data, 'image/png', [[(50 + 30) / 500, 1 - 315 / 400]]);
+  assert.ok(px.dark > 50, '攤平後姓名欄的字還在');
+});
+await test('文字辨識：離線單檔版會清楚提示不能用', async () => {
+  await add([f('掃描.pdf', doc3)]); await pages(3); await act('ocr');
+  assert.match(await page.textContent('#tip'), /離線單檔版無法使用文字辨識/);
+  await page.click('#go'); await status('離線單檔版無法使用文字辨識');
+});
+await test('文字辨識：透過本機伺服器取得語言資料，辨識出中英文字', async () => {
+  const PORT = 5207, server = spawn(process.execPath, ['serve.mjs'], { env: { ...process.env, PORT }, stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise(ok => server.stdout.once('data', ok));
+    const web = await ctx.newPage(), outside = [];
+    web.on('request', r => { const u = new URL(r.url()); if (/^(https?|wss?):$/.test(u.protocol) && u.host !== `127.0.0.1:${PORT}`) outside.push(r.url()); });
+    web.on('pageerror', e => errors.push(e.message));
+    const scan = Buffer.from(await web.evaluate(() => {
+      // 一般文件的字級：16 點字、以 288 DPI 掃描
+      const c = Object.assign(document.createElement('canvas'), { width: 2400, height: 600 }), x = c.getContext('2d');
+      x.fillStyle = '#fff'; x.fillRect(0, 0, 2400, 600); x.fillStyle = '#000';
+      x.font = '64px "Microsoft JhengHei"'; x.fillText('今天天氣很好，文字辨識', 120, 220);
+      x.font = '64px Arial'; x.fillText('Hello OCR World', 120, 420);
+      return c.toDataURL('image/png').split(',')[1];
+    }), 'base64');
+    const doc = await PDFDocument.create(), img = await doc.embedPng(scan);
+    doc.addPage([600, 150]).drawImage(img, { x: 0, y: 0, width: 600, height: 150 });
+    await web.goto(`http://127.0.0.1:${PORT}/`);
+    await web.setInputFiles('#file', [f('掃描.pdf', Buffer.from(await doc.save()))]);
+    await web.locator('#list').getByText('1 頁').waitFor();
+    await web.$eval('#actions input[value="ocr"]', i => i.click());
+    const [d] = await Promise.all([web.waitForEvent('download', { timeout: 120000 }), web.click('#go')]);
+    const zip = await JSZip.loadAsync(fs.readFileSync(await d.path()));
+    assert.deepEqual(Object.keys(zip.files).sort(), ['掃描_OCR.pdf', '掃描_OCR.txt']);
+    const txt = await zip.file('掃描_OCR.txt').async('string');
+    assert.match(txt, /今天天氣很好/); assert.match(txt, /文字辨識/); assert.match(txt, /Hello OCR World/);
+    await web.close();
+    assert.deepEqual(outside, [], '不應連到本機伺服器以外的地方');
+    const t = await pdfText('辨識.pdf', await zip.file('掃描_OCR.pdf').async('nodebuffer'), 1);
+    assert.match(t, /Hello/); assert.match(t.replace(/\s+/g, ''), /天氣很好/);
+  } finally { server.kill(); }
 });
 await lab.close();
 

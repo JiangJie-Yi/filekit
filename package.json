@@ -18,6 +18,8 @@
     "@fontsource/tinos": "^5.3.1",
     "@mediabunny/flac-encoder": "^1.66.7",
     "@mediabunny/mp3-encoder": "^1.66.7",
+    "@tesseract.js-data/chi_tra": "^1.0.0",
+    "@tesseract.js-data/eng": "^1.0.0",
     "7z-wasm": "^1.2.0",
     "docx": "^9.16.2",
     "docx-preview": "^0.4.1",
@@ -28,6 +30,7 @@
     "pdf-lib": "^1.17.1",
     "pdfjs-dist": "^4.10.38",
     "playwright-core": "^1.65.2",
+    "tesseract.js": "^7.0.0",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "license": "MIT",

@@ -2543,3 +2543,17 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
+## tesseract.js 7.0.0、tesseract.js-core 7.0.0（Apache-2.0）
+
+文字辨識（OCR）用的程式。只放在網站的 `ocr/` 資料夾，用到才下載，不包在離線單檔版裡。
+
+- `tesseract.js`：主程式（內含在 FileKit.html）與 `ocr/worker.min.js`。worker 另內含 zlib.js（MIT）、regenerator-runtime（MIT）、buffer（MIT）、ieee754（BSD-3-Clause），授權標示保留在檔案的註解中。
+- `tesseract.js-core`：`ocr/tesseract-core-*.wasm.js`，由 Tesseract OCR（Apache-2.0，https://github.com/tesseract-ocr/tesseract）與 Leptonica（BSD-2-Clause 風格的 Leptonica 授權，https://github.com/DanBloomberg/leptonica/blob/master/leptonica-license.txt）編譯而成。
+- 語言資料 `ocr/lang/eng.traineddata.gz`、`ocr/lang/chi_tra.traineddata.gz`：取自 npm 套件 @tesseract.js-data/eng、@tesseract.js-data/chi_tra 1.0.0（套件本身 MIT），資料來自 tesseract-ocr 的 tessdata_best（Apache-2.0，https://github.com/tesseract-ocr/tessdata_best）。
+- 一併打包進 FileKit.html 的相依套件：wasm-feature-detect（Apache-2.0）、is-url（MIT）、bmp-js（MIT）、idb-keyval（Apache-2.0）。
+
+`ocr/` 內附 tesseract.js 與 tesseract.js-core 的授權全文。Apache-2.0 全文同上方 pdfjs-dist 一節。
+
+## PDF 加密與解密（本專案自行實作，MIT）
+
+加密 PDF（AES-256，ISO 32000-2 的標準安全處理程序 V5／R6）與解開舊式加密（RC4、AES-128）都是依照 PDF 規格自行撰寫（`src/pdf-crypt.js`），沒有使用第三方程式碼，與本專案同樣以 MIT 授權。雜湊與 AES 使用瀏覽器內建的 Web Crypto。考慮過 qpdf 的 WebAssembly 版（Apache-2.0，授權相容），但檔案大且功能多半用不到，所以沒有採用。

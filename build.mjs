@@ -33,3 +33,6 @@ console.log('FileKit.html', (fs.statSync('FileKit.html').size / 1e6).toFixed(1),
 const { buildFonts } = await import('./fonts.mjs');
 const fonts = buildFonts();
 console.log('fonts/', fonts.files, '個字型檔', (fonts.size / 1e6).toFixed(1), 'MB');
+const { buildOcr } = await import('./ocr.mjs');
+const ocr = buildOcr();
+console.log('ocr/', ocr.files, '個檔案', (ocr.size / 1e6).toFixed(1), 'MB');
