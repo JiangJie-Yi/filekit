@@ -1,7 +1,7 @@
 /* 由 art/make-art.mjs 產生，請不要直接修改 */
-:root { --art-main: #2f8f6b; --art-soft: #a9d8c4; --cream: #f3eee2; --paper: #fffdf7; --char: #1f2925; --art-bg: #e3f0ea; }
-:root[data-theme=dark] { --art-main: #4cae8b; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --art-main: #4cae8b; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; } }
+:root { --art-main: #2f8f6b; --art-band: #1f5f47; --art-wood: #3b8768; --art-soft: #a9d8c4; --cream: #f3eee2; --paper: #fffdf7; --char: #1f2925; --art-bg: #e3f0ea; }
+:root[data-theme=dark] { --art-main: #4cae8b; --art-band: #285f4b; --art-wood: #3a8a6d; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --art-main: #4cae8b; --art-band: #285f4b; --art-wood: #3a8a6d; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; } }
 .action { padding-left: 82px; min-height: 80px; }
 .action::before, .action::after { content: ""; position: absolute; left: 14px; top: 50%; width: 56px; height: 56px; translate: 0 -50%; pointer-events: none; mask: var(--m) center / contain no-repeat; }
 .action::before { --m: var(--f); background: var(--art-soft); translate: 2px calc(-50% + 2px); }
@@ -19,6 +19,15 @@ h1 .en { margin-left: -4px; }
 @media (prefers-reduced-motion: no-preference) {
   @keyframes hop { 0%, 100% { translate: 0 0; rotate: 0deg; } 40% { translate: 0 -8px; rotate: -2deg; } 70% { translate: 0 -2px; rotate: 1deg; } }
   .drop.over .hero { animation: hop .7s ease-in-out infinite; }
+  @keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }
+  @keyframes twinkle { 0%, 100% { opacity: 1; scale: 1; } 50% { opacity: .25; scale: .55; } }
+  @keyframes mote { 0% { translate: 0 6px; opacity: 0; } 30% { opacity: .9; } 100% { translate: 0 -26px; opacity: 0; } }
+  .hero .h-p1 { animation: bob 3.2s ease-in-out infinite; }
+  .hero .h-p2 { animation: bob 3.2s ease-in-out -1.6s infinite; }
+  .hero .h-s { transform-box: fill-box; transform-origin: center; animation: twinkle 2.6s ease-in-out infinite; }
+  .hero .h-s2 { animation-delay: -1.3s; }
+  .hero .h-m { animation: mote 4.2s linear infinite; }
+  .hero .h-m2 { animation-delay: -1.4s; } .hero .h-m3 { animation-delay: -2.8s; }
 }
 .pv-empty::before, .pv-empty::after { content: ""; display: block; width: 150px; height: 120px; margin: 0 auto 14px; mask: var(--m) center / contain no-repeat; }
 .pv-empty::before { --m: url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%20120%2096%22%3E%3Cfilter%20id%3D%22r%22%20x%3D%22-8%25%22%20y%3D%22-8%25%22%20width%3D%22116%25%22%20height%3D%22116%25%22%3E%3CfeTurbulence%20type%3D%22fractalNoise%22%20baseFrequency%3D%22.018%22%20numOctaves%3D%221%22%20seed%3D%223%22%2F%3E%3CfeDisplacementMap%20in%3D%22SourceGraphic%22%20scale%3D%221.4%22%2F%3E%3C%2Ffilter%3E%3Cg%20filter%3D%22url(%23r)%22%3E%3Cg%20fill%3D%22%23000%22%3E%3Cpath%20d%3D%22M34%2012%20L72%2012%20L84%2024%20L84%2082%20L34%2082%20Z%22%2F%3E%3C%2Fg%3E%3C%2Fg%3E%3C%2Fsvg%3E"); background: color-mix(in srgb, var(--art-soft) 55%, transparent); order: -2; }

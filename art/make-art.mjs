@@ -14,25 +14,41 @@ const INK = 'stroke-linecap="round" stroke-linejoin="round"';
 
 /* ---------- 配色（淺色／深色） ---------- */
 const palette = `
-:root { --art-main: #2f8f6b; --art-soft: #a9d8c4; --cream: #f3eee2; --paper: #fffdf7; --char: #1f2925; --art-bg: #e3f0ea; }
-:root[data-theme=dark] { --art-main: #4cae8b; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; }
-@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --art-main: #4cae8b; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; } }`;
+:root { --art-main: #2f8f6b; --art-band: #1f5f47; --art-wood: #3b8768; --art-soft: #a9d8c4; --cream: #f3eee2; --paper: #fffdf7; --char: #1f2925; --art-bg: #e3f0ea; }
+:root[data-theme=dark] { --art-main: #4cae8b; --art-band: #285f4b; --art-wood: #3a8a6d; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme=light]) { --art-main: #4cae8b; --art-band: #285f4b; --art-wood: #3a8a6d; --art-soft: #2d6553; --cream: #d6d1c4; --paper: #e5e2d8; --char: #151d1a; --art-bg: #1f2c27; } }`;
 
-/* ---------- 百寶箱（畫在 30…220 × 14…160） ---------- */
+/* ---------- 百寶箱：用了很久的舊木箱（畫在 30…220 × 14…160），紙張輕輕浮動、閃光、灰塵往上飄 ---------- */
+const STAR = (x, y, r) => `M${x} ${y - r} Q${x + r * .18} ${y - r * .18} ${x + r} ${y} Q${x + r * .18} ${y + r * .18} ${x} ${y + r} Q${x - r * .18} ${y + r * .18} ${x - r} ${y} Q${x - r * .18} ${y - r * .18} ${x} ${y - r} Z`;
 const hero = `<svg class="hero" viewBox="30 14 190 146" aria-hidden="true" focusable="false"><defs>${wobble('aw', 1.6)}</defs>
 <path fill="var(--art-bg)" d="M38 92 C30 52 70 20 122 22 C176 24 214 52 206 98 C200 136 160 150 116 148 C70 146 44 128 38 92 Z"/>
-<ellipse cx="120" cy="152" rx="70" ry="6" fill="var(--char)" opacity=".12"/>
+<ellipse cx="120" cy="153" rx="68" ry="5.5" fill="var(--char)" opacity=".14"/>
 <g filter="url(#aw)" stroke="var(--char)" stroke-width="3.2" ${INK}>
-  <path fill="var(--art-soft)" d="M66 84 L58 52 Q120 42 182 52 L174 84 Z"/>
-  <path fill="var(--paper)" d="M78 72 L86 26 L128 32 L122 80 Z" transform="rotate(-4 104 54)"/>
-  <path fill="none" d="M92 42 L118 46 M90 52 L114 55.5 M89 62 L106 64.5" transform="rotate(-4 104 54)"/>
-  <path fill="var(--paper)" d="M118 80 L124 34 L164 38 L162 84 Z" transform="rotate(5 140 60)"/>
-  <circle cx="150" cy="50" r="5" fill="var(--art-main)" stroke="none" transform="rotate(5 140 60)"/>
-  <path fill="var(--art-soft)" stroke="none" d="M128 74 L140 58 L148 67 L153 62 L160 74 Z" transform="rotate(5 140 60)"/>
-  <path fill="var(--art-main)" d="M60 84 Q120 76 180 84 L172 142 Q120 148 68 142 Z"/>
-  <path fill="var(--cream)" d="M110 86 L130 86 L129 102 Q120 105 111 102 Z"/>
+  <path fill="var(--art-soft)" d="M62 88 L55 50 Q120 37 185 50 L178 88 Z"/>
+  <path fill="none" stroke-width="2" d="M58 68 Q120 57 182 68"/>
+  <path fill="var(--art-band)" stroke-width="2.4" d="M74 86 L69 46.5 L79 45 L84 86 Z M156 86 L161 45 L171 46.5 L166 86 Z"/>
+  <g class="h-p1"><g transform="rotate(-5 104 60)">
+    <path fill="var(--paper)" d="M80 98 L84 28 L126 31 L123 98 Z"/>
+    <path fill="none" stroke-width="2.6" d="M93 43 L116 44.5 M92 52.5 L114 54 M91.5 62 L106 63"/>
+  </g></g>
+  <g class="h-p2"><g transform="rotate(6 142 62)">
+    <path fill="var(--paper)" d="M120 98 L124 36 L164 39 L163 98 Z"/>
+    <circle cx="151" cy="51" r="5" fill="var(--art-main)" stroke="none"/>
+    <path fill="var(--art-soft)" stroke="none" d="M128 77 L139 61 L147 70 L152 65 L160 77 Z"/>
+  </g></g>
+  <path fill="var(--art-wood)" d="M58 87 Q120 79 182 87 L175 144 Q120 150 65 144 Z"/>
+  <path fill="var(--art-band)" stroke-width="2.6" d="M58 87 Q120 79 182 87 L181 97 Q120 90 59 97 Z"/>
+  <path fill="none" stroke-width="2" d="M62 116 Q92 112 108 113.5 M132 113 Q160 112 178.5 115.5 M64.5 131 Q120 126 177 131"/>
+  <path fill="var(--art-band)" stroke-width="2.6" d="M75 96 L86 95 L86.5 146 L76.5 145.5 Z M154 95 L165 96 L163.5 145.5 L153.5 146 Z"/>
+  <path fill="var(--cream)" stroke-width="2.6" d="M109 92 L131 92 L130 111 Q120 115 110 111 Z"/>
+  <circle cx="120" cy="99.5" r="2.6" fill="var(--char)" stroke="none"/><path d="M120 101 L120 106" stroke-width="2.4"/>
+  <ellipse cx="99" cy="125" rx="4.5" ry="2" fill="none" stroke-width="1.6"/>
+  <path fill="none" stroke-width="2" d="M140 142 L149 133 M147 142.5 L155 134.5 M154 142 L160 136"/>
 </g>
-<circle cx="200" cy="44" r="4" fill="var(--art-main)"/><circle cx="40" cy="60" r="3" fill="var(--art-soft)"/><circle cx="212" cy="118" r="2.5" fill="var(--art-soft)"/>
+<g fill="var(--cream)"><circle cx="81" cy="101" r="1.7"/><circle cx="81.5" cy="139" r="1.7"/><circle cx="159.5" cy="101" r="1.7"/><circle cx="158.5" cy="139" r="1.7"/></g>
+<path fill="none" stroke="var(--cream)" stroke-width="1.6" stroke-linecap="round" opacity=".55" d="M134 121 L146 118.5 M137 125.5 L145 124 M94 137 L103 135.5"/>
+<path class="h-s h-s1" fill="var(--art-main)" d="${STAR(197, 36, 10)}"/><path class="h-s h-s2" fill="var(--art-main)" d="${STAR(46, 40, 7)}"/>
+<g fill="var(--art-soft)"><circle class="h-m h-m1" cx="186" cy="80" r="2.2"/><circle class="h-m h-m2" cx="54" cy="80" r="1.8"/><circle class="h-m h-m3" cx="200" cy="104" r="1.6"/></g>
 </svg>`;
 
 /* ---------- LOGO：綠色手繪方塊上，交叉的鎚子與扳手（奶油色剪影） ---------- */
@@ -101,6 +117,15 @@ const rules = [
   '@media (prefers-reduced-motion: no-preference) {',
   '  @keyframes hop { 0%, 100% { translate: 0 0; rotate: 0deg; } 40% { translate: 0 -8px; rotate: -2deg; } 70% { translate: 0 -2px; rotate: 1deg; } }',
   '  .drop.over .hero { animation: hop .7s ease-in-out infinite; }',
+  '  @keyframes bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -5px; } }',
+  '  @keyframes twinkle { 0%, 100% { opacity: 1; scale: 1; } 50% { opacity: .25; scale: .55; } }',
+  '  @keyframes mote { 0% { translate: 0 6px; opacity: 0; } 30% { opacity: .9; } 100% { translate: 0 -26px; opacity: 0; } }',
+  '  .hero .h-p1 { animation: bob 3.2s ease-in-out infinite; }',
+  '  .hero .h-p2 { animation: bob 3.2s ease-in-out -1.6s infinite; }',
+  '  .hero .h-s { transform-box: fill-box; transform-origin: center; animation: twinkle 2.6s ease-in-out infinite; }',
+  '  .hero .h-s2 { animation-delay: -1.3s; }',
+  '  .hero .h-m { animation: mote 4.2s linear infinite; }',
+  '  .hero .h-m2 { animation-delay: -1.4s; } .hero .h-m3 { animation-delay: -2.8s; }',
   '}',
   /* 預覽區的提示文字上方放小插圖 */
   '.pv-empty::before, .pv-empty::after { content: ""; display: block; width: 150px; height: 120px; margin: 0 auto 14px; mask: var(--m) center / contain no-repeat; }',
