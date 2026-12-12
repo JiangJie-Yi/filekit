@@ -648,6 +648,7 @@ const sampleMp4 = Buffer.from(await lab.evaluate(async colors => {
   for (let i = 0; i < FPS * SEC; i++) {
     x.fillStyle = `rgb(${colors[Math.floor(i / FPS)]})`; x.fillRect(0, 0, W, H);
     for (let k = 0; k < 400; k++) { x.fillStyle = `hsl(${rnd() * 360} 80% 50%)`; x.fillRect(rnd() * W, H / 2 + rnd() * H / 2, 12, 12); } // 下半部雜訊：讓壓縮有東西可省
+    x.fillStyle = '#fff'; x.fillRect(0, 0, 64, 64); // 左上角白色方塊：檢查旋轉、翻轉、裁切
     await video.add(i / FPS, 1 / FPS);
   }
   const buf = new AudioBuffer({ numberOfChannels: 2, length: 48000 * SEC, sampleRate: 48000 });
@@ -665,14 +666,20 @@ const wav = (sec, rate = 44100) => { // 16 位元立體聲正弦波
 };
 const sampleWav = wav(3);
 /** 讀出格式、編碼、長度，並實際播放一小段；at：順便取這個時間點畫面上方的顏色 */
-const inspect = (data, at) => lab.evaluate(async ([bytes, at]) => {
+const inspect = (data, at, extra = {}) => lab.evaluate(async ([bytes, at, extra]) => {
   const blob = new Blob([new Uint8Array(bytes)]);
   const input = new MB.Input({ source: new MB.BlobSource(blob), formats: MB.ALL_FORMATS });
   const v = await input.getPrimaryVideoTrack(), a = await input.getPrimaryAudioTrack();
   const info = { format: (await input.getFormat()).name, duration: await input.computeDuration(), video: v && { codec: v.codec, w: v.displayWidth, h: v.displayHeight }, audio: a && { codec: a.codec } };
   if (v && at != null) {
     const shot = await new MB.CanvasSink(v).getCanvas(Math.max(at, await v.getFirstTimestamp()));
-    info.color = [...shot.canvas.getContext('2d').getImageData(shot.canvas.width / 2, 8, 1, 1).data].slice(0, 3);
+    const c = shot.canvas, x = c.getContext('2d');
+    info.color = [...x.getImageData(c.width / 2, 8, 1, 1).data].slice(0, 3);
+    info.at = (extra.pts ?? []).map(([u, v]) => [...x.getImageData(u * c.width | 0, v * c.height | 0, 1, 1).data].slice(0, 3));
+    if (extra.white) { // 這個範圍裡有幾個白點（找文字）
+      const [u0, v0, u1, v1] = extra.white, d = x.getImageData(u0 * c.width | 0, v0 * c.height | 0, (u1 - u0) * c.width | 0, (v1 - v0) * c.height | 0).data;
+      info.white = 0; for (let k = 0; k < d.length; k += 4) if (d[k] > 230 && d[k + 1] > 230 && d[k + 2] > 230) info.white++;
+    }
   }
   const player = document.createElement(v ? 'video' : 'audio');
   player.muted = true; player.src = URL.createObjectURL(blob);
@@ -681,7 +688,7 @@ const inspect = (data, at) => lab.evaluate(async ([bytes, at]) => {
   info.playerDuration = player.duration; if (v) info.playerSize = [player.videoWidth, player.videoHeight];
   player.pause(); URL.revokeObjectURL(player.src);
   return info;
-}, [[...data], at]);
+}, [[...data], at, extra]);
 const near = (a, b, tol, what) => assert.ok(Math.abs(a - b) <= tol, `${what}：${a} 應接近 ${b}`);
 const sameColor = (got, want, what) => assert.ok(got.every((v, i) => Math.abs(v - want[i]) < 60), `${what}：顏色 ${got} 應接近 ${want}`);
 const playable = (info, sec, tol = .15) => {
@@ -731,7 +738,7 @@ await test('影片轉音檔：MP3、WAV、M4A', async () => {
 await test('音檔互轉：WAV → MP3、M4A、OGG、FLAC；MP3 → WAV', async () => {
   await add([f('鈴聲.wav', sampleWav)]); await mediaReady('鈴聲.wav');
   assert.equal(await page.$eval('#actions input:checked', i => i.value), 'aconv', '只有音檔時預設轉成音檔');
-  assert.deepEqual(await page.$$eval('#actions input', n => n.map(i => i.value)), ['aconv', 'clip', 'zip'], '音檔沒有影片才有的動作');
+  assert.deepEqual(await page.$$eval('#actions input', n => n.map(i => i.value)), ['aconv', 'clip', 'edit', 'zip'], '音檔沒有影片才有的動作');
   await page.locator('#preview audio.pv-media').waitFor();
   let mp3;
   for (const [k, format, codec] of [['mp3', 'MP3', 'mp3'], ['m4a', 'MP4', 'aac'], ['ogg', 'Ogg', 'opus'], ['flac', 'FLAC', 'flac']]) {
@@ -825,6 +832,127 @@ await test('解壓縮出來的影片、音檔可以直接預覽播放', async ()
   near(await page.$eval('#preview audio.pv-media', m => m.duration), 3, .05, '音檔長度');
   assert.equal(await page.locator('#preview video').count(), 0, '換檔後舊的播放器要拿掉');
   await page.getByTitle('預覽 影音/壞掉.mp4').click(); await page.locator('#preview .pv-empty', { hasText: '瀏覽器無法播放這個檔案' }).waitFor();
+});
+/* ---------- 影音編輯 ---------- */
+/** 聲音分析：每個時間窗的最大值、RMS、頻率（用過零點估） */
+const listen = (data, wins) => lab.evaluate(async ([bytes, wins]) => {
+  const input = new MB.Input({ source: new MB.BlobSource(new Blob([new Uint8Array(bytes)])), formats: MB.ALL_FORMATS });
+  const a = await input.getPrimaryAudioTrack();
+  if (!a) return null;
+  const rate = a.sampleRate, all = new Float32Array(Math.ceil(await input.computeDuration() * rate) + rate);
+  for await (const s of new MB.AudioSampleSink(a).samples()) {
+    const p = new Float32Array(s.numberOfFrames); s.copyTo(p, { planeIndex: 0, format: 'f32-planar' });
+    all.set(p.subarray(0, Math.max(0, all.length - Math.round(s.timestamp * rate))), Math.max(0, Math.round(s.timestamp * rate))); s.close();
+  }
+  return wins.map(([t0, t1]) => {
+    const p = all.subarray(Math.round(t0 * rate), Math.round(t1 * rate));
+    let peak = 0, sum = 0, cross = 0;
+    for (let k = 0; k < p.length; k++) { peak = Math.max(peak, Math.abs(p[k])); sum += p[k] * p[k]; if (k && (p[k - 1] < 0) !== (p[k] < 0)) cross++; }
+    return { peak, rms: Math.sqrt(sum / p.length), hz: cross / 2 / (t1 - t0) };
+  });
+}, [[...data], wins]);
+const slide = (id, v) => page.$eval(`#${id}`, (i, v) => { i.value = v; i.dispatchEvent(new Event('input')); i.dispatchEvent(new Event('change')); }, String(v));
+const WHITE = [255, 255, 255];
+const editDefaults = () => page.evaluate(() => { // 有些設定這時看不到，直接改值
+  const set = (id, v) => { const n = document.getElementById(id); if (n.type === 'checkbox') n.checked = v; else n.value = v; n.dispatchEvent(new Event('input')); n.dispatchEvent(new Event('change')); };
+  for (const [id, v] of [['erotate', '0'], ['eflip', 'none'], ['ecrop', 'none'], ['etextpos', 'bc'], ['etextsize', 'm'], ['evol', '1'], ['efadein', '0'], ['efadeout', '0'], ['erange', 'whole'], ['espeed', '1'], ['ejoin', 'join'], ['ebright', '100'], ['econtrast', '100'], ['esat', '100'], ['etext', ''], ['emusic', ''], ['enorm', false]]) set(id, v);
+});
+
+await test('影音編輯：旋轉、翻轉、裁切（比例與框選）、調亮度、加文字', async () => {
+  await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4'); await page.locator('#preview video.pv-media').waitFor();
+  await act('edit'); await editDefaults();
+  assert.equal(await page.$eval('#go', b => b.firstChild.textContent), '開始編輯');
+  assert.equal(await page.textContent('#actions label:has(input[value=edit]) .a-title .i18n'), 'Edit video / audio');
+  await page.selectOption('#erotate', '90');
+  let r = await convert(); assert.equal(r.name, '素材_編輯.mp4');
+  let i = await inspect(r.data, 0.5, { pts: [[1 - 20 / 480, 20 / 640]] });
+  assert.deepEqual([i.video.w, i.video.h], [480, 640], '轉 90° 後變直式'); assert.equal(i.audio.codec, 'aac'); playable(i, 4);
+  sameColor(i.at[0], WHITE, '左上的白方塊轉到右上');
+  await page.selectOption('#erotate', '0'); await page.selectOption('#eflip', 'h');
+  i = await inspect((await convert()).data, 0.5, { pts: [[1 - 20 / 640, 20 / 480], [20 / 640, 20 / 480]] });
+  assert.deepEqual([i.video.w, i.video.h], [640, 480]); sameColor(i.at[0], WHITE, '左右翻轉後白方塊在右上'); sameColor(i.at[1], COLORS[0], '左上變成底色');
+  await page.selectOption('#eflip', 'none'); await page.selectOption('#ecrop', '1:1');
+  i = await inspect((await convert()).data, 0.5, { pts: [[20 / 480, 20 / 480]] });
+  assert.deepEqual([i.video.w, i.video.h], [480, 480], '正方形裁切'); sameColor(i.at[0], COLORS[0], '左右各裁掉 80，白方塊不見');
+  // 在預覽上框選中間一半
+  await page.getByRole('button', { name: '框選裁切範圍' }).click();
+  const box = await page.locator('#preview .mdrag').boundingBox();
+  await page.mouse.move(box.x + box.width * .25, box.y + box.height * .25); await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .6, box.y + box.height * .6, { steps: 4 }); await page.mouse.move(box.x + box.width * .75, box.y + box.height * .75, { steps: 4 }); await page.mouse.up();
+  assert.equal(await page.$eval('#ecrop', s => s.value), 'custom');
+  assert.ok(await page.isVisible('#preview .mcropbox'), '預覽上標出裁切範圍');
+  i = await inspect((await convert()).data, 0.5);
+  assert.ok(Math.abs(i.video.w - 320) <= 6 && Math.abs(i.video.h - 240) <= 6, `框選裁切：${i.video.w}×${i.video.h}`);
+  await page.selectOption('#ecrop', 'none'); await slide('ebright', 50);
+  assert.match(await page.$eval('#preview video.pv-media', v => v.style.filter), /brightness\(50%\)/, '預覽也跟著變暗');
+  i = await inspect((await convert()).data, 0.5);
+  sameColor(i.color, [112, 0, 0], '亮度 50%');
+  await slide('ebright', 100); await page.fill('#etext', '測試字幕 Hello'); await page.selectOption('#etextpos', 'tc'); await page.selectOption('#etextsize', 'l');
+  i = await inspect((await convert()).data, 0.5, { white: [.2, 0, .8, .2] });
+  assert.ok(i.white > 300, `上方中間要有白色文字：${i.white}`);
+  await editDefaults();
+});
+await test('影音編輯：音量、自動平衡、淡入淡出、靜音、換配樂', async () => {
+  await add([f('鈴聲.wav', sampleWav)]); await mediaReady('鈴聲.wav'); await act('edit'); await editDefaults();
+  assert.equal(await page.isVisible('#erotate'), false, '音檔沒有畫面設定');
+  await page.selectOption('#evol', '2');
+  let r = await convert(); assert.equal(r.name, '鈴聲_編輯.wav');
+  let [w] = await listen(r.data, [[0.5, 2.5]]); near(w.peak, 2 * 9000 / 32768, .03, '音量 200%');
+  await page.setChecked('#enorm', true); assert.equal(await page.isVisible('#evol'), false, '自動平衡時不用選音量');
+  [w] = await listen((await convert()).data, [[0.5, 2.5]]); near(w.peak, .891, .03, '自動音量平衡到 -1 dBFS');
+  await page.setChecked('#enorm', false); await page.selectOption('#evol', '1'); await page.selectOption('#efadein', '1'); await page.selectOption('#efadeout', '1');
+  r = await convert(); playable(await inspect(r.data), 3, .05);
+  const [a, b, c] = await listen(r.data, [[0, .1], [1.4, 1.6], [2.92, 3]]);
+  assert.ok(a.rms < b.rms * .15 && c.rms < b.rms * .15, `淡入淡出：${a.rms} ${b.rms} ${c.rms}`);
+  await clear(); await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4'); await act('edit'); await editDefaults();
+  await page.selectOption('#evol', '0');
+  let i = await inspect((await convert()).data);
+  assert.equal(i.audio, null, '靜音就不留聲音'); playable(i, 4);
+  await page.selectOption('#evol', '1');
+  await add([f('鈴聲.wav', sampleWav)]); await mediaReady('鈴聲.wav'); await act('edit');
+  await page.selectOption('#emusic', { label: '鈴聲.wav' });
+  r = await convert(); assert.equal(r.name, '素材_編輯.mp4', '配樂不算一個要輸出的檔案');
+  i = await inspect(r.data); playable(i, 4); assert.equal(i.audio.codec, 'aac');
+  const [m, end] = await listen(r.data, [[.5, 1.5], [3.3, 3.9]]);
+  near(m.hz, 330, 15, '原本 440 Hz 換成配樂 330 Hz'); assert.ok(end.peak < .01, '配樂比影片短，後面是靜音');
+  await page.selectOption('#emusic', ''); await editDefaults();
+});
+await test('影音編輯：刪中間一段、只留一段、變速、多段接起來、波形拖曳', async () => {
+  await add([f('素材.mp4', sampleMp4)]); await mediaReady('素材.mp4'); await page.locator('#preview video.pv-media').waitFor();
+  await act('edit'); await editDefaults();
+  await page.selectOption('#erange', 'cut'); await page.click('#go'); await status('還沒設定起點與終點');
+  await page.getByLabel('素材.mp4 的起點').fill('1'); await page.getByLabel('素材.mp4 的終點').fill('3');
+  let i = await inspect((await convert()).data, 1.5, { pts: [[.5, .02]] });
+  playable(i, 2); sameColor(i.color, COLORS[3], '刪掉 1～3 秒，1.5 秒處接上第 3 秒的黃色');
+  await page.selectOption('#erange', 'keep'); await page.selectOption('#espeed', '2');
+  let r = await convert(); i = await inspect(r.data, 0.75);
+  playable(i, 1); sameColor(i.color, COLORS[2], '2 倍速，0.75 秒是原本 2.5 秒');
+  let [w] = await listen(r.data, [[.2, .8]]); near(w.hz, 880, 30, '2 倍速聲音變高');
+  await page.selectOption('#erange', 'whole'); await page.selectOption('#espeed', '0.5');
+  r = await convert(); i = await inspect(r.data, 5); playable(i, 8, .2); sameColor(i.color, COLORS[2], '0.5 倍速，5 秒是原本 2.5 秒');
+  [w] = await listen(r.data, [[1, 3]]); near(w.hz, 220, 15, '0.5 倍速聲音變低');
+  await page.selectOption('#espeed', '1');
+  await add([f('第二段.mp4', sampleMp4)]); await mediaReady('第二段.mp4'); await act('edit');
+  assert.ok(await page.isVisible('#ejoin')); assert.equal(await page.locator('#list li button[aria-label^="下移"]').count(), 2, '可以排順序');
+  r = await convert(); assert.equal(r.name, '素材_合併.mp4');
+  i = await inspect(r.data, 4.5); playable(i, 8, .2); sameColor(i.color, COLORS[0], '第二段從紅色開始');
+  await page.selectOption('#ejoin', 'each');
+  assert.deepEqual((await names((await convert()).data)).sort(), ['第二段_編輯.mp4', '素材_編輯.mp4']);
+  await page.selectOption('#ejoin', 'join');
+  await clear(); await add([f('鈴聲.wav', sampleWav), f('鈴聲二.wav', sampleWav)]); await mediaReady('鈴聲二.wav'); await act('edit');
+  r = await convert(); assert.equal(r.name, '鈴聲_合併.wav'); playable(await inspect(r.data), 6, .05);
+  // 波形：畫出來，拖曳設定起點終點
+  await page.locator('#list li', { hasText: '鈴聲.wav' }).locator('.name').click();
+  const wave = page.locator('#preview canvas.mwave'); await wave.waitFor();
+  await page.waitForFunction(() => { const c = document.querySelector('#preview canvas.mwave'), d = c.getContext('2d').getImageData(0, c.height / 2 - 2, c.width, 4).data; let n = 0; for (let k = 3; k < d.length; k += 4) if (d[k]) n++; return n > c.width; });
+  const box = await wave.boundingBox();
+  await page.mouse.move(box.x + box.width * .25, box.y + box.height / 2); await page.mouse.down();
+  await page.mouse.move(box.x + box.width * .5, box.y + box.height / 2, { steps: 4 }); await page.mouse.move(box.x + box.width * .75, box.y + box.height / 2, { steps: 4 }); await page.mouse.up();
+  const t = async k => parseFloat((await page.getByLabel(`鈴聲.wav 的${k}`).inputValue()).split(':')[1]);
+  near(await t('起點'), .75, .1, '波形拖曳的起點'); near(await t('終點'), 2.25, .1, '波形拖曳的終點');
+  await clear(); await add([f('素材.mp4', sampleMp4), f('鈴聲.wav', sampleWav)]); await mediaReady('鈴聲.wav'); await act('edit');
+  await page.click('#go'); await status('影片和音檔不能接在一起');
+  await editDefaults();
 });
 await lab.close();
 assert.deepEqual(requests, [], '不應有任何網路連線');

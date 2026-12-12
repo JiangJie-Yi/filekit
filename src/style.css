@@ -243,3 +243,13 @@ audio.pv-media { background: transparent; margin-top: 24px; }
 .mcut .mtime.bad { border-color: #c0392b; }
 .mcut .mnow { color: var(--soft); font-variant-numeric: tabular-nums; }
 .mcut label > .i18n, .mcut .mnow .i18n { font-size: .76em; }
+/* 影音編輯：裁切框、波形、滑桿 */
+.mstage { position: relative; }
+.mcropbox { position: absolute; border: 2px dashed #fff; box-shadow: 0 0 0 9999px rgba(0, 0, 0, .45); pointer-events: none; }
+.mstage { overflow: hidden; }
+.mdrag { position: absolute; cursor: crosshair; touch-action: none; }
+.mwave { display: block; width: 100%; height: 72px; margin-top: 10px; color: var(--soft); background: var(--panel); border-radius: 6px; cursor: pointer; touch-action: none; }
+.options .mrange output { float: right; font-variant-numeric: tabular-nums; }
+.options .mrange input[type=range] { height: 32px; padding: 0; accent-color: var(--accent); }
+.options .mcheck { display: flex; align-items: center; gap: 8px; align-self: end; min-height: 42px; }
+.options .mcheck input { width: auto; height: auto; margin: 0; }

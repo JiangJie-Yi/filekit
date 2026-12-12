@@ -75,6 +75,42 @@
           <select id="gfps"><option value="10" selected>10</option><option value="15">15</option></select></label>
         <label data-for="frame">存成
           <select id="fformat"><option value="png" selected>PNG</option><option value="jpg">JPG</option></select></label>
+        <div class="wide" data-for="edit" data-need="editVideo"><span class="cap">畫面</span></div>
+        <label data-for="edit" data-need="editVideo">旋轉
+          <select id="erotate"><option value="0">不旋轉</option><option value="90">向右轉 90°</option><option value="180">轉 180°</option><option value="270">向左轉 90°</option></select></label>
+        <label data-for="edit" data-need="editVideo">翻轉
+          <select id="eflip"><option value="none">不翻轉</option><option value="h">左右翻轉</option><option value="v">上下翻轉</option></select></label>
+        <label data-for="edit" data-need="editVideo">裁切
+          <select id="ecrop"><option value="none">不裁切</option><option value="custom">自訂（在預覽上框選）</option><option value="1:1">正方形 1:1</option><option value="16:9">橫式 16:9</option><option value="9:16">直式 9:16</option><option value="4:3">4:3</option></select></label>
+        <label data-for="edit" data-need="editVideo" class="mrange">亮度 <output id="ebrightv">100%</output>
+          <input id="ebright" type="range" min="50" max="150" step="5" value="100"></label>
+        <label data-for="edit" data-need="editVideo" class="mrange">對比 <output id="econtrastv">100%</output>
+          <input id="econtrast" type="range" min="50" max="150" step="5" value="100"></label>
+        <label data-for="edit" data-need="editVideo" class="mrange">飽和度 <output id="esatv">100%</output>
+          <input id="esat" type="range" min="50" max="150" step="5" value="100"></label>
+        <label data-for="edit" data-need="editVideo">文字
+          <input id="etext" type="text" autocomplete="off" placeholder="可不填"></label>
+        <label data-for="edit" data-need="editVideo">文字位置
+          <select id="etextpos"><option value="bc">下方中間</option><option value="tc">上方中間</option><option value="mc">正中間</option><option value="tl">左上</option><option value="tr">右上</option><option value="bl">左下</option><option value="br">右下</option></select></label>
+        <label data-for="edit" data-need="editVideo">文字大小
+          <select id="etextsize"><option value="s">小</option><option value="m" selected>中</option><option value="l">大</option></select></label>
+        <div class="wide" data-for="edit"><span class="cap">聲音</span></div>
+        <label data-for="edit" data-need="editVolume">音量
+          <select id="evol"><option value="0">靜音（去掉聲音）</option><option value="0.5">50%</option><option value="1" selected>100%（原本）</option><option value="1.5">150%</option><option value="2">200%</option><option value="3">300%</option></select></label>
+        <label data-for="edit" class="mcheck"><input id="enorm" type="checkbox"> 自動音量平衡</label>
+        <label data-for="edit">淡入
+          <select id="efadein"><option value="0" selected>無</option><option value="0.5">0.5 秒</option><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option></select></label>
+        <label data-for="edit">淡出
+          <select id="efadeout"><option value="0" selected>無</option><option value="0.5">0.5 秒</option><option value="1">1 秒</option><option value="2">2 秒</option><option value="3">3 秒</option><option value="5">5 秒</option></select></label>
+        <label data-for="edit" data-need="editMusic">換配樂
+          <select id="emusic"><option value="">不換</option></select></label>
+        <div class="wide" data-for="edit"><span class="cap">時間</span></div>
+        <label data-for="edit">範圍
+          <select id="erange"><option value="whole">整段</option><option value="keep">只留起點到終點</option><option value="cut">刪掉起點到終點</option></select></label>
+        <label data-for="edit">速度
+          <select id="espeed"><option value="0.5">0.5×</option><option value="0.75">0.75×</option><option value="1" selected>1×（原速）</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option></select></label>
+        <label data-for="edit" data-need="editMulti">多個檔案
+          <select id="ejoin"><option value="join">依清單順序接成一個</option><option value="each">每個檔案各自輸出</option></select></label>
       </section>
       <p id="tip" class="tip" hidden></p>
 

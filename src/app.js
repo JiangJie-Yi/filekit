@@ -44,7 +44,7 @@ let running = false, stop = false, dragged = null, selected = null;
 const usable = (k, it) => (k === 'zip' || !it.error) && ACTIONS[k].fits(it);
 const fitting = () => action ? items.filter(it => usable(action, it)) : [];
 const usesPages = () => action === 'pdf' || action === 'image';
-const ordered = () => action === 'pdf';
+const ordered = () => action === 'pdf' || action === 'edit';
 
 /* ---------- 預覽 ---------- */
 
@@ -109,7 +109,7 @@ function draw() {
     raster: /jpg|png|webp/.test(format), lossy: /jpg|webp/.test(format),
     pictures: has('image') || has('text'),
     sized: fitting().length > 0,
-    ...mediaNeeds(),
+    ...mediaNeeds(fitting(), action),
   };
   for (const n of document.querySelectorAll('#options [data-for]')) {
     n.hidden = !n.dataset.for.split(' ').includes(action) || (n.dataset.need && !need[n.dataset.need]);

@@ -14,7 +14,7 @@ export const VIDEO_EXT = /\.(mp4|m4v|mov|webm|mkv)$/i;
 export const AUDIO_EXT = /\.(mp3|wav|m4a|aac|ogg|oga|opus|flac)$/i;
 
 /** 輸出格式：副檔名 → [封裝, MIME] */
-const CONTAINERS = {
+export const CONTAINERS = {
   mp4: [() => new Mp4OutputFormat({ fastStart: false }), 'video/mp4'],
   mov: [() => new MovOutputFormat({ fastStart: false }), 'video/quicktime'],
   webm: [() => new WebMOutputFormat(), 'video/webm'],
@@ -25,25 +25,25 @@ const CONTAINERS = {
   ogg: [() => new OggOutputFormat(), 'audio/ogg'],
   flac: [() => new FlacOutputFormat(), 'audio/flac'],
 };
-const AUDIO_CODEC = { mp3: 'mp3', wav: 'pcm-s16', m4a: 'aac', ogg: 'opus', flac: 'flac' };
+export const AUDIO_CODEC = { mp3: 'mp3', wav: 'pcm-s16', m4a: 'aac', ogg: 'opus', flac: 'flac' };
 const QUALITY = { low: QUALITY_LOW, medium: QUALITY_MEDIUM, high: QUALITY_HIGH };
 
 export class Stopped extends Error { constructor() { super('stopped'); } }
 
 let extras = null;
 /** 瀏覽器不會編 MP3、FLAC 時才登記 wasm 編碼器（第一次用到才做）。 */
-const ensureEncoders = () => extras ??= (async () => {
+export const ensureEncoders = () => extras ??= (async () => {
   if (!(await canEncodeAudio('mp3'))) registerMp3Encoder();
   if (!(await canEncodeAudio('flac'))) registerFlacEncoder();
 })();
 
-const open = file => new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
+export const open = file => new Input({ source: new BlobSource(file), formats: ALL_FORMATS });
 
 /**
  * 分段收集輸出：依位置寫入，回頭改檔頭也可以。
  * 累積到一定大小就收成 Blob（瀏覽器可放到磁碟），不會留一大塊在記憶體。
  */
-function blobTarget() {
+export function blobTarget() {
   const segs = []; // { start, part: Uint8Array | Blob }，連續排好
   let end = 0, loose = 0;
   const size = s => s.part.size ?? s.part.length;

@@ -227,3 +227,31 @@ PATTERNS.splice(PATTERNS.length - 1, 0, // 放在最後那條「名稱：訊息�
   [/^(.+) 沒有設定起點與終點，保留整段$/, m => `${m[1]}: no start or end set, kept the whole file`],
   [/^(.+) 的聲音無法轉成這個格式，輸出沒有聲音$/, m => `${m[1]}: the sound can’t be converted to this format; the output is silent`],
 );
+
+/* ---------- 影音編輯 ---------- */
+for (const [zh, e] of Object.entries({
+  '影音編輯': 'Edit video / audio', '開始編輯': 'Edit',
+  '裁切、旋轉、調色、加字幕；音量、淡入淡出、配樂；刪一段、接起來、變速': 'Crop, rotate, color, captions; volume, fades, music; cut, join, speed',
+  '起點與終點在預覽區設定，也可以在波形上拖曳；多個檔案用 ↑↓ 排好順序就能接成一個。': 'Set start and end in the preview, or drag on the waveform; order several files with ↑↓ to join them into one.',
+  '畫面': 'Picture', '聲音': 'Sound', '時間': 'Time',
+  '翻轉': 'Flip', '不翻轉': 'No flip', '左右翻轉': 'Flip horizontally', '上下翻轉': 'Flip vertically',
+  '裁切': 'Crop', '不裁切': 'No crop', '自訂（在預覽上框選）': 'Custom (draw on the preview)', '正方形 1:1': 'Square 1:1', '橫式 16:9': 'Landscape 16:9', '直式 9:16': 'Portrait 9:16',
+  '亮度': 'Brightness', '對比': 'Contrast', '飽和度': 'Saturation',
+  '文字': 'Text', '可不填': 'optional', '文字位置': 'Text position', '文字大小': 'Text size',
+  '下方中間': 'Bottom center', '上方中間': 'Top center', '正中間': 'Center', '左上': 'Top left', '右上': 'Top right', '左下': 'Bottom left', '右下': 'Bottom right',
+  '小': 'Small', '中': 'Medium', '大': 'Large',
+  '音量': 'Volume', '靜音（去掉聲音）': 'Mute (remove sound)', '100%（原本）': '100% (original)', '自動音量平衡': 'Auto level',
+  '淡入': 'Fade in', '淡出': 'Fade out', '換配樂': 'Replace music', '不換': 'Keep original',
+  '範圍': 'Range', '整段': 'Whole file', '只留起點到終點': 'Keep start to end', '刪掉起點到終點': 'Delete start to end',
+  '速度': 'Speed', '1×（原速）': '1× (normal)', '多個檔案': 'Several files', '依清單順序接成一個': 'Join in list order', '每個檔案各自輸出': 'One output per file',
+  '框選裁切範圍': 'Draw crop area',
+  '還沒在預覽上框選裁切範圍，畫面不裁切': 'No crop area drawn on the preview yet; the picture is not cropped',
+  '影片和音檔不能接在一起：要接的檔案請都用影片，或都用音檔（音檔可以選成配樂）': 'Videos and audio files can’t be joined: use only videos or only audio files (audio can be used as music)',
+  '除了配樂，還要有影片或音檔': 'Add a video or audio file besides the music',
+  '沒有可以輸出的片段': 'Nothing left to output', '沒有畫面也沒有聲音可以輸出': 'No picture or sound to output', '配樂檔沒有聲音': 'The music file has no sound',
+})) EN.set(zh, e);
+PATTERNS.splice(PATTERNS.length - 1, 0,
+  [/^(\d+(?:\.\d+)?) 秒$/, m => `${m[1]} s`],
+  [/^(.+) 還沒設定起點與終點$/, m => `${m[1]}: start and end aren’t set yet`],
+  [/^(.+) 刪掉這段之後就沒有內容了$/, m => `${m[1]}: nothing is left after deleting this part`],
+);
