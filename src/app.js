@@ -63,7 +63,7 @@ function select(it) {
   if (it.legacy && (it.loading || it.error)) return clearPreview(it.error ?? '讀取舊版檔案中…');
   if (it.kind === 'pdf' && !it.doc) return clearPreview(it.error ?? (it.unlock ? '有密碼保護，請先在左邊解鎖' : '讀取中…'));
   if (isMedia(it)) return showMedia(it, meta);
-  if (it.kind === 'image') return it.error || it.loading ? clearPreview(it.error ?? '讀取中…') : showImage(it, meta, action);
+  if (it.kind === 'image') return it.error || it.loading ? clearPreview(it.error ?? '讀取中…') : showImage(it, meta, action, { save, add: file => addEntries([{ file, path: file.name }]), changed: () => drawList(), leave: () => select(it) });
   if (it.kind === 'word' || it.kind === 'excel') {
     clearPreview('開啟中…');
     const pane = el('div', { className: 'ed-pane' });

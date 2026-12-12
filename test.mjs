@@ -1105,6 +1105,148 @@ await test('線上版：HEIC 轉 JPG、轉成 AVIF，編解碼器用到才從 co
     assert.deepEqual(outside, [], '只連到本機');
   } finally { await web.close(); server.kill(); }
 });
+/* ---------- 圖片編輯器 ---------- */
+const peOpen = async (name, buf) => {
+  await add([f(name, buf)]); await page.locator('#list .meta', { hasText: '×' }).first().waitFor();
+  await page.locator('#preview').getByRole('button', { name: /^編輯/ }).click(); await page.locator('#preview .pe-canvas').waitFor();
+};
+const peTab = t => page.getByRole('tab', { name: new RegExp(`^${t}`) }).click();
+const peBtn = t => page.locator('#preview').getByRole('button', { name: new RegExp(`^${t}`) }).first().click();
+const peSave = async (fmtV = 'png') => {
+  await page.selectOption('#preview .pe-acts select', fmtV);
+  const [d] = await Promise.all([page.waitForEvent('download'), peBtn('儲存並下載')]);
+  return { name: d.suggestedFilename(), data: fs.readFileSync(await d.path()) };
+};
+/** 圖片座標 → 螢幕座標 */
+const peAt = async (W, H, x, y) => { const b = await page.locator('#preview .pe-canvas').boundingBox(); return [b.x + x / W * b.width, b.y + y / H * b.height]; };
+const peDrag = async (W, H, a, b) => {
+  await page.mouse.move(...await peAt(W, H, ...a)); await page.mouse.down();
+  await page.mouse.move(...await peAt(W, H, ...b), { steps: 8 }); await page.mouse.up();
+};
+const setInput = (sel, v) => page.locator(sel).first().evaluate((r, v) => { r.value = v; r.dispatchEvent(new Event('input', { bubbles: true })); r.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+const rgbaOf = (data, type) => page.evaluate(async ([b, type]) => {
+  const i = new Image(); i.src = `data:${type};base64,${b}`; await i.decode();
+  const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }), x = c.getContext('2d'); x.drawImage(i, 0, 0);
+  return [...x.getImageData(0, 0, c.width, c.height).data];
+}, [data.toString('base64'), type]);
+const meanOf = px => { let s = 0, n = 0; for (let i = 0; i < px.length; i += 4) { s += px[i] + px[i + 1] + px[i + 2]; n += 3; } return s / n; };
+const gray = await canvasImage('image/png', 400, 200, "x.fillStyle='#808080';x.fillRect(0,0,w,h)");
+
+await test('圖片編輯器：預覽區按「編輯」進入並加寬；亮度讓平均值變亮；復原後跟原圖相同', async () => {
+  await peOpen('灰.png', gray);
+  assert.equal(await page.$eval('main', m => getComputedStyle(m).maxWidth), 'none', '編輯時加寬');
+  assert.deepEqual(await page.$$eval('#preview .pe-tab', n => n.map(x => x.firstChild.textContent)), ['調整', '濾鏡', '繪圖', '文字', '遮蔽', '圖層', '裁切']);
+  const orig = await rgbaOf(gray, 'image/png');
+  await setInput('#preview input[aria-label=亮度]', 20);
+  let r = await peSave();
+  assert.equal(r.name, '灰_編輯.png');
+  const m = meanOf(await rgbaOf(r.data, 'image/png'));
+  assert.ok(Math.abs(m - (128 + 51)) <= 2, `亮度 +20 後平均 ${m} 應約 179`);
+  await page.keyboard.press('Control+z');
+  r = await peSave();
+  assert.deepEqual(await rgbaOf(r.data, 'image/png'), orig, '復原後要跟原圖一模一樣');
+  await page.keyboard.press('Control+y');
+  assert.ok(Math.abs(meanOf(await rgbaOf((await peSave()).data, 'image/png')) - 179) <= 2, '重做');
+  // 自動色階：灰階 64～192 的漸層拉成 0～255
+  await clear();
+  const ramp = await canvasImage('image/png', 256, 10, "for(let i=0;i<w;i++){const v=64+Math.round(i/2);x.fillStyle=`rgb(${v},${v},${v})`;x.fillRect(i,0,1,h)}");
+  await peOpen('漸層.png', ramp); await peBtn('自動色階');
+  const px = await rgbaOf((await peSave()).data, 'image/png');
+  assert.ok(px[0] <= 3 && px[255 * 4] >= 252, `自動色階後兩端 ${px[0]}、${px[255 * 4]}`);
+});
+await test('圖片編輯器：濾鏡反相、黑白', async () => {
+  await peOpen('圖.png', imgPng); await peTab('濾鏡');
+  await page.locator('#preview').getByRole('button', { name: '反相：反相' }).click();
+  let p = await pixels((await peSave()).data, 'image/png', [[.25, .5], [.75, .5]]);
+  close(p.at[0], [0, 255, 255], '反相後的紅變青', 2); close(p.at[1], [255, 255, 0], '反相後的藍變黃', 2);
+  await page.locator('#preview').getByRole('button', { name: '黑白：標準' }).click();
+  p = await pixels((await peSave()).data, 'image/png', [[.25, .5]]);
+  assert.ok(p.at[0][0] === p.at[0][1] && p.at[0][1] === p.at[0][2], `黑白 ${p.at[0]}`);
+});
+await test('圖片編輯器：筆刷畫在正確位置、圖層可隱藏；馬賽克色塊均勻；文字圖層', async () => {
+  await peOpen('圖.png', imgPng); await peTab('繪圖');
+  await peBtn('筆刷'); await setInput('#preview input[aria-label=顏色]', '#000000'); await setInput('#preview input[aria-label=粗細]', 10);
+  await peDrag(400, 200, [50, 100], [150, 100]);
+  let p = await pixels((await peSave()).data, 'image/png', [[100 / 400, 100 / 200], [100 / 400, 112 / 200], [100 / 400, 50 / 200], [160 / 400, 100 / 200]]);
+  close(p.at[0], [0, 0, 0], '筆畫中間', 10); close(p.at[1], RED, '筆畫下方 12 px', 10); close(p.at[2], RED, '筆畫上方', 10); close(p.at[3], RED, '筆畫終點之後', 10);
+  await peTab('圖層');
+  assert.deepEqual(await page.$$eval('#preview .pe-lname', n => n.map(x => x.firstChild.textContent)), ['文字 1', '繪圖 1', '底圖']);
+  await page.getByLabel('顯示 繪圖 1').uncheck();
+  p = await pixels((await peSave()).data, 'image/png', [[.25, .5]]); close(p.at[0], RED, '隱藏繪圖層後', 10);
+  await page.getByLabel('顯示 繪圖 1').check();
+  // 文字：白字放在 (300, 100)
+  await peTab('文字');
+  await page.getByLabel('文字內容').fill('HELLO'); await setInput('#preview input[aria-label=大小]', 48); await setInput('#preview input[aria-label=描邊粗細]', 0);
+  await page.mouse.click(...await peAt(400, 200, 300, 100));
+  await page.waitForFunction(() => document.querySelector('#preview .pe-head .meta').textContent.includes('已修改'));
+  let r = await peSave();
+  assert.ok(await countIn(r.data, 'image/png', 'white', [.6, .35, .9, .65]) > 100, '文字附近要有白字');
+  assert.equal(await countIn(r.data, 'image/png', 'white', [0, 0, .5, 1]), 0, '左半不應有白字');
+  // 復原文字與筆畫後跟原圖相同
+  await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z'); await page.keyboard.press('Control+z');
+  r = await peSave();
+  assert.deepEqual(await rgbaOf(r.data, 'image/png'), await rgbaOf(imgPng, 'image/png'), '全部復原後要跟原圖相同');
+  // 馬賽克：雜訊圖框選一塊，每個色塊顏色一致、框外不變
+  await page.getByRole('button', { name: /^結束編輯/ }).click();
+  await clear();
+  const noise = await canvasImage('image/png', 400, 200, 'const d=x.createImageData(w,h);for(let i=0;i<d.data.length;i++)d.data[i]=i%4===3?255:Math.random()*255;x.putImageData(d,0,0)');
+  await peOpen('雜訊.png', noise); await peTab('遮蔽');
+  await page.selectOption('#preview select[aria-label=強度]', '0.045'); // 色塊 200 × 0.045 ＝ 9 px
+  await peDrag(400, 200, [40, 40], [130, 130]);
+  await page.waitForFunction(() => document.querySelector('#preview .pe-head .meta').textContent.includes('已修改'));
+  const after = await rgbaOf((await peSave()).data, 'image/png'), before = await rgbaOf(noise, 'image/png');
+  let uneven = 0, blocks = 0;
+  for (let by = 36; by + 9 <= 135; by += 9) for (let bx = 36; bx + 9 <= 135; bx += 9) {
+    blocks++;
+    const ref = (by * 400 + bx) * 4;
+    for (let y = by; y < by + 9; y++) for (let x = bx; x < bx + 9; x++) { const i = (y * 400 + x) * 4; if (Math.abs(after[i] - after[ref]) + Math.abs(after[i + 1] - after[ref + 1]) + Math.abs(after[i + 2] - after[ref + 2]) > 3) { uneven++; y = 1e9; break; } }
+  }
+  assert.ok(blocks >= 100 && uneven === 0, `${blocks} 個色塊中有 ${uneven} 個不均勻`);
+  const outside = [[10, 10], [300, 150], [140, 20]].every(([x, y]) => { const i = (y * 400 + x) * 4; return after[i] === before[i] && after[i + 1] === before[i + 1]; });
+  assert.ok(outside, '框外不受影響');
+  // 筆刷塗抹也能遮
+  await page.selectOption('#preview select[aria-label=範圍]', 'brush');
+  await peDrag(400, 200, [250, 100], [350, 100]);
+  const brushed = await rgbaOf((await peSave()).data, 'image/png');
+  const changed = [[260, 100], [300, 100], [340, 100]].every(([x, y]) => { const i = (y * 400 + x) * 4; return brushed[i] !== before[i] || brushed[i + 1] !== before[i + 1]; });
+  assert.ok(changed, '塗抹的地方要被遮住');
+  await page.getByRole('button', { name: /^結束編輯/ }).click();
+});
+await test('圖片編輯器：貼上圖片圖層、透明度、合併；旋轉、改尺寸；存成 JPG／WebP、放回清單、Ctrl+S', async () => {
+  const mark = await canvasImage('image/png', 40, 40, "x.fillStyle='#000';x.fillRect(0,0,w,h)");
+  await peOpen('圖.png', imgPng); await peTab('圖層');
+  await page.setInputFiles('#preview .pe-panel input[type=file]', [f('印.png', mark)]);
+  await page.locator('#preview .pe-lname', { hasText: '圖片 1' }).waitFor();
+  // 40×40 的黑塊放在正中間：(180, 80)～(220, 120)
+  let p = await pixels((await peSave()).data, 'image/png', [[190 / 400, .5], [175 / 400, .5]]);
+  close(p.at[0], [0, 0, 0], '圖片圖層', 6); close(p.at[1], RED, '圖片圖層外', 6);
+  await setInput('#preview input[aria-label="圖片 1 的不透明度"]', 50);
+  p = await pixels((await peSave()).data, 'image/png', [[190 / 400, .5]]); close(p.at[0], [128, 0, 0], '透明度 50%', 6);
+  await peBtn('合併所有圖層');
+  assert.equal(await page.locator('#preview .pe-layer').count(), 1, '合併成一層');
+  p = await pixels((await peSave()).data, 'image/png', [[190 / 400, .5]]); close(p.at[0], [128, 0, 0], '合併後不變', 6);
+  // 旋轉、改尺寸
+  await peTab('裁切'); await peBtn('向右轉 90°');
+  await page.getByLabel('新的寬度').fill('100'); await page.getByLabel('新的寬度').dispatchEvent('input');
+  assert.equal(await page.getByLabel('新的高度').inputValue(), '200', '維持比例');
+  await peBtn('套用尺寸');
+  let r = await peSave('jpg');
+  assert.equal(r.name, '圖_編輯.jpg'); assert.equal(r.data.subarray(0, 3).toString('hex'), 'ffd8ff');
+  p = await pixels(r.data, 'image/jpeg', [[.5, .2], [.5, .8]]);
+  assert.deepEqual([p.w, p.h], [100, 200]); close(p.at[0], RED, '轉右後上面是紅'); close(p.at[1], BLUE, '轉右後下面是藍');
+  // 裁切框：1:1
+  await page.getByLabel('裁切比例 1:1').click(); await peBtn('套用裁切');
+  r = await peSave('webp');
+  assert.equal(r.name, '圖_編輯.webp'); assert.equal(r.data.subarray(8, 12).toString('latin1'), 'WEBP');
+  p = await pixels(r.data, 'image/webp'); assert.deepEqual([p.w, p.h], [100, 100]);
+  // Ctrl+S 存檔
+  const [d] = await Promise.all([page.waitForEvent('download'), page.keyboard.press('Control+s')]);
+  assert.equal(d.suggestedFilename(), '圖_編輯.webp');
+  await peBtn('放回清單');
+  await page.locator('#list .name', { hasText: '圖_編輯.webp' }).waitFor();
+  assert.equal(await page.locator('#list li').count(), 2);
+  await page.selectOption('#preview .pe-acts select', 'png');
+});
 await lab.close();
 assert.deepEqual(requests, [], '不應有任何網路連線');
 console.log('網路連線 0；主控台訊息：', errors.map(e => e.split('\n')[0]));

@@ -275,3 +275,41 @@ PATTERNS.splice(PATTERNS.length - 1, 0, // 放在最後那條「名稱：訊息�
   [/^(.+) 已移除：(.+)$/, m => `${m[1]}: removed ${m[2].split('、').map(s => en(s) ?? s).join(', ')}`],
   [/^(.+) 原本就沒有照片資料$/, m => `${m[1]} had no photo data`],
 );
+
+/* ---------- 圖片編輯器 ---------- */
+for (const [zh, e] of Object.entries({
+  '編輯': 'Edit', '用圖片編輯器修改：調整、濾鏡、繪圖、文字、馬賽克、圖層': 'Open the image editor: adjust, filters, drawing, text, mosaic, layers',
+  '存檔格式': 'File format', '放回清單': 'Back to the list', '把編輯結果加入左邊清單，可以再轉檔或壓縮': 'Add the result to the list on the left to convert or compress it',
+  '結束編輯': 'Close editor', '編輯工具': 'Editing tools', '已放回清單': 'Added to the list',
+  '調整': 'Adjust', '濾鏡': 'Filters', '繪圖': 'Draw', '遮蔽': 'Hide', '圖層': 'Layers', '裁切': 'Crop',
+  '亮度': 'Brightness', '對比': 'Contrast', '飽和度': 'Saturation', '色相': 'Hue', '曝光': 'Exposure', '色溫': 'Temperature',
+  '銳利度': 'Sharpness', '暈影': 'Vignette', '色階': 'Levels', '黑點': 'Black point', '白點': 'White point', '自動色階': 'Auto levels',
+  '全部歸零': 'Reset all', '調整全部歸零': 'Reset all adjustments',
+  '黑白': 'Black & white', '高反差': 'High contrast', '柔和': 'Soft', '懷舊': 'Vintage', '淡': 'Light', '濃': 'Strong', '老照片': 'Old photo',
+  '模糊': 'Blur', '輕': 'Light', '強': 'Strong', '銳化': 'Sharpen', '反相': 'Invert',
+  '濾鏡套用在底圖或目前選取的圖片圖層。': 'Filters apply to the base image or the selected image layer.',
+  '工具': 'Tools', '筆刷': 'Brush', '橡皮擦': 'Eraser', '直線': 'Line', '矩形': 'Rectangle', '圓形': 'Ellipse', '箭頭': 'Arrow', '移動圖層': 'Move layer',
+  '筆': 'Pen', '粗細': 'Weight', '不透明度': 'Opacity', '文字內容': 'Text', '輸入文字，再點圖片上要放的位置': 'Type the text, then click where it goes',
+  '輸入後，點圖片上要放的位置（文字的中心）。': 'Then click the image where the center of the text should go.',
+  '文字顏色': 'Text color', '描邊顏色': 'Outline color', '描邊粗細': 'Outline width', '一般': 'Regular',
+  '系統字型': 'System font', '思源黑體': 'Noto Sans TC', '思源宋體': 'Noto Serif TC', '霞鶩文楷': 'LXGW WenKai TC',
+  '遮蔽隱私': 'Hide private details', '方式': 'Method', '馬賽克': 'Mosaic', '範圍': 'Area', '框選': 'Box', '筆刷塗抹': 'Brush',
+  '強度': 'Strength', '筆刷粗細': 'Brush size',
+  '在圖片上塗抹要遮住的地方（臉、車牌、個資），放開就套用。': 'Paint over what to hide (faces, plates, personal info); it applies when you let go.',
+  '在圖片上拖出方框，放開就把框內遮住（臉、車牌、個資）。': 'Drag a box over what to hide (faces, plates, personal info); it applies when you let go.',
+  '圖層（上面的蓋住下面的）': 'Layers (upper ones cover lower ones)', '新增繪圖圖層': 'New drawing layer', '新增文字圖層': 'New text layer',
+  '加入圖片': 'Add image', '加入圖片當作新圖層（也可以直接貼上 Ctrl+V）': 'Add an image as a new layer (or paste with Ctrl+V)',
+  '合併所有圖層': 'Merge all layers', '合併所有圖層（隱藏的不保留）': 'Merge all layers (hidden ones are dropped)', '底圖': 'Base image',
+  '套用裁切': 'Apply crop', '旋轉翻轉': 'Rotate & flip', '改尺寸': 'Resize', '寬': 'Width', '高': 'Height', '維持比例': 'Keep ratio',
+  '套用尺寸': 'Apply size', '裁切框': 'Crop box', '新的寬度': 'New width', '新的高度': 'New height',
+  '請先在上方輸入文字': 'Type the text above first', '尺寸請填 1～16384 的數字': 'Enter a size from 1 to 16384',
+})) EN.set(zh, e);
+PATTERNS.splice(PATTERNS.length - 1, 0, // 放在最後那條「名稱：訊息」之前
+  [/^(\d+) 個圖層$/, m => `${m[1]} ${m[1] === '1' ? 'layer' : 'layers'}`],
+  [/^(繪圖|文字|圖片) (\d+)$/, m => `${{ 繪圖: 'Drawing', 文字: 'Text', 圖片: 'Image' }[m[1]]} ${m[2]}`],
+  [/^選取圖層 (.+)$/, m => `Select layer ${en(m[1]) ?? m[1]}`],
+  [/^顯示 (.+)$/, m => `Show ${en(m[1]) ?? m[1]}`],
+  [/^(.+) 的不透明度$/, m => `Opacity of ${en(m[1]) ?? m[1]}`],
+  [/^(.+) 往(上|下)$/, m => `Move ${en(m[1]) ?? m[1]} ${m[2] === '上' ? 'up' : 'down'}`],
+  [/^刪除 (.+)$/, m => `Delete ${en(m[1]) ?? m[1]}`],
+);

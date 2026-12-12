@@ -2,6 +2,7 @@
 // 介面接法跟影音一樣：動作清單、設定、預覽、執行函式都從這裡給 app.js。
 import { readMeta, stripJpeg, stripPng, stripWebp, decodeTiff, encodeBmp, encodeIco, encodeGif } from './image-codecs.js';
 import { framePreview } from './preview.js';
+import { openPhotoEditor } from './photo-editor.js';
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const n = Object.assign(document.createElement(tag), props); n.append(...kids); return n; };
@@ -136,10 +137,71 @@ export function measureImage(it, done) {
 let shownCrop = null; // 目前預覽是不是裁切模式；切換動作時要重畫
 export const imagePreviewStale = action => shownCrop !== null && (action === 'crop') !== shownCrop;
 
-const RATIOS = { free: ['自由'], orig: ['原比例'], '1:1': ['1:1', 1], '4:3': ['4:3', 4 / 3], '3:4': ['3:4', 3 / 4], '16:9': ['16:9', 16 / 9], '9:16': ['9:16', 9 / 16] };
+export const CROP_RATIOS = { free: ['自由'], orig: ['原比例'], '1:1': ['1:1', 1], '4:3': ['4:3', 4 / 3], '3:4': ['3:4', 3 / 4], '16:9': ['16:9', 16 / 9], '9:16': ['9:16', 9 / 16] };
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 
-export function showImage(it, meta, action) {
+/**
+ * 裁切框（圖片工具與編輯器共用）。位置用 0～1 的比例，跟預覽大小無關。
+ * stage：裝圖片、box 的外框；size()：[原圖寬, 高]；get()／set(r)：讀寫目前的框；onPaint：框改變後呼叫。
+ */
+export function attachCropBox({ stage, box, size, get, set, ratio = 'free', onRatio, onPaint }) {
+  const MIN = 0.02;
+  box.replaceChildren(...['nw', 'ne', 'sw', 'se'].map(c => { const h = el('span', { className: `ic-h ic-${c}` }); h.dataset.c = c; return h; }));
+  let key = ratio;
+  const rect = () => get() ?? { x: 0, y: 0, w: 1, h: 1 };
+  const factor = () => { const [W, H] = size(); const r = key === 'orig' ? W / H : CROP_RATIOS[key]?.[1]; return r ? r * H / W : null; }; // 比例換成 0～1 座標下的寬／高
+  function paint() {
+    const r = rect();
+    Object.assign(box.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
+    onPaint?.(r);
+  }
+  function setRatio(k) {
+    key = k; onRatio?.(k);
+    const f = factor();
+    if (f) { const w = Math.min(1, f), h = Math.min(1, 1 / f); set({ x: (1 - w) / 2, y: (1 - h) / 2, w, h }); }
+    paint();
+  }
+  let drag = null;
+  box.onpointerdown = e => {
+    e.preventDefault();
+    box.setPointerCapture(e.pointerId);
+    const s = stage.getBoundingClientRect();
+    drag = { c: e.target.dataset.c, x: e.clientX, y: e.clientY, r: { ...rect() }, sw: s.width, sh: s.height };
+  };
+  box.onpointermove = e => {
+    if (!drag) return;
+    const dx = (e.clientX - drag.x) / drag.sw, dy = (e.clientY - drag.y) / drag.sh, r0 = drag.r;
+    if (!drag.c) { set({ ...r0, x: clamp(r0.x + dx, 0, 1 - r0.w), y: clamp(r0.y + dy, 0, 1 - r0.h) }); return paint(); }
+    const east = drag.c.includes('e'), south = drag.c.includes('s');
+    const ax = east ? r0.x : r0.x + r0.w, ay = south ? r0.y : r0.y + r0.h; // 對角固定不動
+    const px = clamp((east ? r0.x + r0.w : r0.x) + dx, 0, 1), py = clamp((south ? r0.y + r0.h : r0.y) + dy, 0, 1);
+    let w = Math.max(MIN, Math.abs(px - ax)), h = Math.max(MIN, Math.abs(py - ay));
+    const maxW = east ? 1 - ax : ax, maxH = south ? 1 - ay : ay, f = factor();
+    if (f) {
+      if (w / h > f) h = w / f; else w = h * f;
+      if (w > maxW) { w = maxW; h = w / f; }
+      if (h > maxH) { h = maxH; w = h * f; }
+    }
+    w = Math.min(w, maxW); h = Math.min(h, maxH);
+    set({ x: east ? ax : ax - w, y: south ? ay : ay - h, w, h });
+    paint();
+  };
+  box.onpointerup = box.onpointercancel = () => { drag = null; };
+  box.onkeydown = e => {
+    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const r = rect();
+    set({ ...r, x: clamp(r.x + d[0] * 0.01, 0, 1 - r.w), y: clamp(r.y + d[1] * 0.01, 0, 1 - r.h) });
+    paint();
+  };
+  paint();
+  return { setRatio, paint, off: () => { box.onpointerdown = box.onpointermove = box.onpointerup = box.onpointercancel = box.onkeydown = null; } };
+}
+
+/** hooks：{ save(blob, name), add(file), changed(), leave() }，給圖片編輯器用 */
+export function showImage(it, meta, action, hooks) {
+  if (it.editing) { shownCrop = null; return void openPhotoEditor(it, hooks); }
   const { body, onLeave } = framePreview(it.name, meta);
   shownCrop = action === 'crop';
   onLeave(() => { shownCrop = null; });
@@ -155,84 +217,37 @@ export function showImage(it, meta, action) {
     info.replaceChildren(el('h3', { textContent: found.length ? '照片資料' : '沒有照片資料（EXIF）' }),
       ...(found.length ? [el('dl', {}, ...found.flatMap(([k, v]) => [el('dt', { textContent: k }), el('dd', { textContent: v })]))] : []));
   });
-  if (!shownCrop) { body.append(img, info); return; }
+  // 進入圖片編輯器
+  const edit = el('button', { type: 'button', className: 'small strong', textContent: '編輯', title: '用圖片編輯器修改：調整、濾鏡、繪圖、文字、馬賽克、圖層' });
+  edit.onclick = () => { it.editing = true; openPhotoEditor(it, hooks); };
+  const editBar = el('div', { className: 'pv-edit' }, edit);
+  if (!shownCrop) { body.append(img, info); body.after(editBar); onLeave(() => editBar.remove()); return; }
 
-  // 裁切框：位置用 0～1 的比例記在 it.crop，跟預覽大小無關
+  // 裁切框：位置用 0～1 的比例記在 it.crop，每張圖各自設定
   const box = el('div', { className: 'ic-box', tabIndex: 0 });
   box.setAttribute('aria-label', `${it.name} 的裁切框`);
-  const handles = ['nw', 'ne', 'sw', 'se'].map(c => { const h = el('span', { className: `ic-h ic-${c}` }); h.dataset.c = c; return h; });
-  box.append(...handles);
   const stage = el('div', { className: 'ic-stage' }, img, box);
   const size = el('span', { className: 'ic-size' });
-  const ratioBtns = Object.entries(RATIOS).map(([k, [label]]) => {
+  const ratioBtns = Object.entries(CROP_RATIOS).map(([k, [label]]) => {
     const b = el('button', { type: 'button', className: 'small', textContent: label });
     b.dataset.r = k;
     b.setAttribute('aria-label', `裁切比例 ${label}`);
-    b.onclick = () => setRatio(k);
+    b.onclick = () => crop.setRatio(k);
     return b;
   });
   const reset = el('button', { type: 'button', className: 'small', textContent: '不裁切' });
-  reset.onclick = () => { it.crop = null; it.cropRatio = 'free'; paint(); };
+  reset.onclick = () => { it.crop = null; crop.setRatio('free'); };
   const bar = el('div', { className: 'icrop' }, el('span', { className: 'cap', textContent: '比例' }), ...ratioBtns, reset, size);
   body.append(stage, info);
   body.after(bar);
   onLeave(() => bar.remove());
-
-  const W = () => img.naturalWidth, H = () => img.naturalHeight;
-  const ratio = () => { const r = it.cropRatio ?? 'free'; return r === 'orig' ? W() / H() : RATIOS[r]?.[1] ?? null; };
-  const rect = () => it.crop ?? { x: 0, y: 0, w: 1, h: 1 };
-  function paint() {
-    const r = rect();
-    Object.assign(box.style, { left: `${r.x * 100}%`, top: `${r.y * 100}%`, width: `${r.w * 100}%`, height: `${r.h * 100}%` });
-    if (W()) size.textContent = `裁切後 ${Math.round(r.w * W())} × ${Math.round(r.h * H())} px`;
-    for (const b of ratioBtns) b.setAttribute('aria-pressed', b.dataset.r === (it.cropRatio ?? 'free'));
-  }
-  function setRatio(k) {
-    it.cropRatio = k;
-    const r = ratio();
-    if (!r) return paint();
-    // 符合比例、置中的最大框
-    const k2 = r * H() / W(), w = Math.min(1, k2), h = Math.min(1, 1 / k2);
-    it.crop = { x: (1 - w) / 2, y: (1 - h) / 2, w, h };
-    paint();
-  }
-  img.decode().then(paint, () => {});
-
-  let drag = null;
-  box.onpointerdown = e => {
-    e.preventDefault();
-    box.setPointerCapture(e.pointerId);
-    const s = stage.getBoundingClientRect();
-    drag = { c: e.target.dataset.c, x: e.clientX, y: e.clientY, r: { ...rect() }, sw: s.width, sh: s.height };
-  };
-  box.onpointermove = e => {
-    if (!drag) return;
-    const dx = (e.clientX - drag.x) / drag.sw, dy = (e.clientY - drag.y) / drag.sh, r0 = drag.r, MIN = 0.02;
-    if (!drag.c) { it.crop = { ...r0, x: clamp(r0.x + dx, 0, 1 - r0.w), y: clamp(r0.y + dy, 0, 1 - r0.h) }; return paint(); }
-    const east = drag.c.includes('e'), south = drag.c.includes('s');
-    const ax = east ? r0.x : r0.x + r0.w, ay = south ? r0.y : r0.y + r0.h; // 對角固定不動
-    const px = clamp((east ? r0.x + r0.w : r0.x) + dx, 0, 1), py = clamp((south ? r0.y + r0.h : r0.y) + dy, 0, 1);
-    let w = Math.max(MIN, Math.abs(px - ax)), h = Math.max(MIN, Math.abs(py - ay));
-    const maxW = east ? 1 - ax : ax, maxH = south ? 1 - ay : ay, r = ratio();
-    if (r) {
-      const k = r * H() / W(); // 比例換成 0～1 座標下的寬／高
-      if (w / h > k) h = w / k; else w = h * k;
-      if (w > maxW) { w = maxW; h = w / k; }
-      if (h > maxH) { h = maxH; w = h * k; }
-    }
-    w = Math.min(w, maxW); h = Math.min(h, maxH);
-    it.crop = { x: east ? ax : ax - w, y: south ? ay : ay - h, w, h };
-    paint();
-  };
-  box.onpointerup = box.onpointercancel = () => { drag = null; };
-  box.onkeydown = e => {
-    const d = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key];
-    if (!d) return;
-    e.preventDefault();
-    const r = rect();
-    it.crop = { ...r, x: clamp(r.x + d[0] * 0.01, 0, 1 - r.w), y: clamp(r.y + d[1] * 0.01, 0, 1 - r.h) };
-    paint();
-  };
+  const crop = attachCropBox({
+    stage, box, size: () => [img.naturalWidth, img.naturalHeight], get: () => it.crop, set: r => { it.crop = r; }, ratio: it.cropRatio ?? 'free',
+    onRatio: k => { it.cropRatio = k; for (const b of ratioBtns) b.setAttribute('aria-pressed', b.dataset.r === k); },
+    onPaint: r => { if (img.naturalWidth) size.textContent = `裁切後 ${Math.round(r.w * img.naturalWidth)} × ${Math.round(r.h * img.naturalHeight)} px`; },
+  });
+  for (const b of ratioBtns) b.setAttribute('aria-pressed', b.dataset.r === (it.cropRatio ?? 'free'));
+  img.decode().then(() => crop.paint(), () => {});
 }
 
 /* ---------- 解碼、輸出 ---------- */
