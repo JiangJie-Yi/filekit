@@ -1,24 +1,58 @@
 // 「要做什麼」、設定、開始按鈕與狀態、解壓縮結果、小工具、預覽區。
 import JSZip from 'jszip';
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { useStore, choose, needs, tip, fitting, usableFor, goOrStop, resultFiles, resultZipName, previewResult, addEntries } from './store';
 import { FEATURES, ACTIONS } from './features';
 import { save, sizeText } from '../shared/dom';
 import { T, tip as tipText, en } from './i18n-react';
 
+/**
+ * 動作卡片一樣高：取每張卡片內容所需高度的平均值，內容比較多的卡片在卡片裡上下捲動。
+ * 寬度一變（換行數跟著變）或字型載好就重算。
+ */
+function useEvenCards(deps: unknown[]) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const box = ref.current;
+    if (!box) return;
+    let width = -1;
+    const fit = () => {
+      const cards = [...box.querySelectorAll<HTMLElement>('.action')];
+      if (!cards.length || !box.offsetWidth) return;
+      width = box.offsetWidth;
+      const want = cards.map(c => {
+        const body = c.querySelector<HTMLElement>('.a-body'), cs = getComputedStyle(c);
+        // 外框與留白 + 文字實際需要的高度；卡片本身有最小高度（放圖示）
+        const frame = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((a, k) => a + parseFloat(cs[k]), 0);
+        return Math.max(parseFloat(cs.minHeight) || 0, frame + body.scrollHeight);
+      });
+      box.style.setProperty('--card-h', Math.ceil(want.reduce((a, b) => a + b, 0) / want.length) + 'px');
+    };
+    fit();
+    const ro = new ResizeObserver(() => { if (box.offsetWidth !== width) fit(); });
+    ro.observe(box);
+    document.fonts?.ready.then(fit);
+    return () => ro.disconnect();
+  }, deps);
+  return ref;
+}
+
 export function ActionPicker() {
   const s = useStore();
+  const cards = useEvenCards([s.ok.join(), s.items.length]);
   return (
     <section id="todo" hidden={!s.items.length}>
       <h2 className="cap"><T>要做什麼</T></h2>
-      <div id="actions" className="actions" role="radiogroup" aria-label="要做什麼">
+      <div id="actions" className="actions" role="radiogroup" aria-label="要做什麼" ref={cards}>
         {s.ok.map(k => {
           const n = usableFor(k), def = ACTIONS[k];
           return (
             <label key={k} className="action">
               <input type="radio" name="action" value={k} checked={k === s.action} disabled={s.running} onChange={() => choose(k)} />
-              <span className="a-title"><T>{def.title}</T></span>
-              <span className="a-desc"><T>{n < s.items.length ? `${def.desc}（${n} 個檔案適用）` : def.desc}</T></span>
+              <span className="a-body">
+                <span className="a-title"><T>{def.title}</T></span>
+                <span className="a-desc"><T>{n < s.items.length ? `${def.desc}（${n} 個檔案適用）` : def.desc}</T></span>
+              </span>
             </label>
           );
         })}
