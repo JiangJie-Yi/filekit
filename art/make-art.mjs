@@ -51,16 +51,22 @@ const hero = `<svg class="hero" viewBox="30 14 190 146" aria-hidden="true" focus
 <g fill="var(--art-soft)"><circle class="h-m h-m1" cx="186" cy="80" r="2.2"/><circle class="h-m h-m2" cx="54" cy="80" r="1.8"/><circle class="h-m h-m3" cx="200" cy="104" r="1.6"/></g>
 </svg>`;
 
-/* ---------- LOGO：綠色手繪方塊上，交叉的鎚子與扳手（奶油色剪影） ---------- */
-const HAM = 'M14 6.5 Q14 4 16.5 4 L31.5 4 Q34 4 34 6.5 L34 12.5 Q34 15 31.5 15 L16.5 15 Q14 15 14 12.5 Z M21.5 15 L21.5 41 Q21.5 44 24 44 Q26.5 44 26.5 41 L26.5 15 Z';
-const WRENCH = 'M20.5 3 L20.5 9 L27.5 9 L27.5 3 Q33 5.5 33 11 Q33 16 27.5 18 L27.5 35 Q31.5 37 31.5 41 Q31.5 46 24 46 Q16.5 46 16.5 41 Q16.5 37 20.5 35 L20.5 18 Q15 16 15 11 Q15 5.5 20.5 3 Z';
-const BLOB = 'M5 10 Q4.5 4.5 11 4 Q24 2.6 37 4 Q43.5 4.6 44 11 Q45.4 24 44 37 Q43.5 43.6 37 44 Q24 45.4 11 44 Q4.6 43.5 4 37 Q2.8 24 5 10 Z';
-const Z = 'translate(24 24.5) scale(.66) translate(-24 -24)';
-const tools = (bg, fg) => `<g transform="${Z} rotate(-45 24 24)"><path fill="${fg}" d="${HAM}"/></g>
-<g transform="${Z} rotate(45 24 24)"><path fill="${fg}" stroke="${bg}" stroke-width="4.5" stroke-linejoin="round" paint-order="stroke" d="${WRENCH}"/><circle cx="24" cy="41" r="2" fill="${bg}"/></g>`;
-const logoBody = (bg, fg, id) => `<defs>${wobble(id, 1.2)}</defs><g filter="url(#${id})"><path fill="${bg}" d="${BLOB}"/>${tools(bg, fg)}</g>`;
-const logo = `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${logoBody('var(--art-main)', 'var(--cream)', 'lw')}</svg>`;
-const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">${logoBody('#0b6b50', '#f3eee2', 'f')}</svg>`;
+/* ---------- LOGO：綠色鵝卵石形底，上面一個打開的百寶箱——蓋子掀起、紙張探出頭、旁邊一顆閃光。
+   炭灰色手繪線條＋奶油色塊，跟拖放區的百寶箱同一套畫法 ---------- */
+const BLOB = 'M6.5 17 C6 9 14 4.5 23 4.5 C33.5 4.5 43 9 43.5 19 C44 30 42 40.5 32 43.5 C23 46 11 45 6.5 37.5 C3.8 32.5 7 24.5 6.5 17 Z';
+const logoBody = (c, id, small = false) => `<defs>${wobble(id, 1)}</defs><g filter="url(#${id})">
+<path fill="${c.main}" d="${BLOB}"/>
+<g stroke="${c.char}" stroke-width="${small ? 2.4 : 2}" ${INK}>
+  <path fill="${c.cream}" transform="rotate(8 25 20)" d="M17 26 L18.5 11 L31 12 L30.5 26 Z"/>
+  ${small ? '' : `<path fill="none" transform="rotate(8 25 20)" d="M21.5 15.5 L27.5 16 M21.3 19 L26 19.3"/>`}
+  <path fill="${c.cream}" d="M10.5 27 L37.5 27 L36 39.5 Q24 41.5 12 39.5 Z"/>
+  <path fill="${c.soft}" d="M9.5 27 L38.5 27 L38 31 L10 31 Z"/>
+  <path fill="${c.soft}" transform="rotate(-14 22 21)" d="M8 19.5 L36 19.5 L35.5 24 L8.5 24 Z"/>
+  <path fill="${c.char}" d="M22 31 L26 31 L25.6 34.5 Q24 35.3 22.4 34.5 Z"/>
+</g>
+<path fill="${c.cream}" stroke="${c.char}" stroke-width="1.5" ${INK} d="${STAR(37.5, 10.5, 4.6)}"/></g>`;
+const logo = `<svg class="logo" viewBox="0 0 48 48" aria-hidden="true" focusable="false">${logoBody({ main: 'var(--art-main)', soft: 'var(--art-soft)', cream: 'var(--cream)', char: 'var(--char)' }, 'lw')}</svg>`;
+const favicon = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">${logoBody({ main: '#2f8f6b', soft: '#a9d8c4', cream: '#f3eee2', char: '#1f2925' }, 'f', true)}</svg>`;
 
 /* ---------- 動作圖示與預覽提示（CSS mask：一層色塊、一層線） ---------- */
 const maskSvg = (box, body) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${box}">${wobble('r', 1.4)}<g filter="url(#r)">${body}</g></svg>`;
