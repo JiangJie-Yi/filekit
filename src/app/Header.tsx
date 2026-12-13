@@ -26,7 +26,7 @@ function ThemeSwitch() {
 
 export const Header = () => (
   <header className="top">
-    <h1><Art name="logo" />百寶箱 <span className="en">FileKit</span></h1>
+    <h1><Art name="logo" /><span className="name">百寶箱 <span className="en">FileKit</span></span></h1>
     <ThemeSwitch />
   </header>
 );

@@ -12,10 +12,13 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Micr
 body { overflow-x: clip; } /* 頂部列的底色延伸到整個視窗寬 */
 main { --top: 72px; --gap: 16px; --end: 24px; max-width: 1360px; margin: 0 auto; padding: 0 16px var(--end); }
 h1 { font-size: 22px; margin: 0; }
-/* 標題不換行；窄螢幕把 LOGO 和字縮小一點，再窄（300 px 以下）才省掉英文名 */
+/* 標題不換行；手機寬度改成中文在上、英文在下，LOGO 稍微縮小 */
 h1 { white-space: nowrap; min-width: 0; }
-@media (max-width: 380px) { h1 { font-size: 19px; gap: 8px; } h1 .logo { width: 34px; height: 34px; } .top { gap: 10px; } }
-@media (max-width: 300px) { h1 .en { display: none; } }
+@media (max-width: 560px) {
+  h1 { gap: 8px; } h1 .logo { width: 36px; height: 36px; } .top { gap: 10px; }
+  h1 .name { display: flex; flex-direction: column; line-height: 1.1; }
+  h1 .name .en { margin-left: 0; font-size: 13px; letter-spacing: .02em; }
+}
 .top { position: sticky; top: 0; z-index: 20; height: var(--top); display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 var(--gap); }
 /* 捲動時內容不會從頂部列下面透出來；捲下去才出現底線與陰影 */
 .top::before { content: ''; position: absolute; inset: 0 calc(50% - 50vw); z-index: -1; background: var(--bg); border-bottom: 1px solid transparent; }
@@ -61,7 +64,7 @@ button { cursor: pointer; }
 .drop.over { border-color: var(--accent); background: var(--tint); }
 /* 空白時：插圖、兩個等寬並排的按鈕、提示文字，間距一致，整組在框內上下左右置中 */
 .drop.empty .pickbar { display: grid; grid-template-columns: repeat(2, minmax(0, 168px)); justify-content: center; justify-items: stretch; align-content: center; gap: 24px 12px; min-height: 220px; padding: clamp(32px, 9vh, 88px) 20px; text-align: center; }
-.drop.empty .hero, .drop.empty .hint { grid-column: 1 / -1; justify-self: center; }
+.drop.empty .hero-pick, .drop.empty .hint { grid-column: 1 / -1; justify-self: center; }
 .drop.empty .add { padding-inline: 8px; }
 .drop.empty .clear { display: none; }
 .pickbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 14px; }
@@ -70,6 +73,22 @@ button { cursor: pointer; }
 .drop.empty .hint { flex: none; }
 .add { background: transparent; border: 1px solid var(--accent); color: var(--accent); font-weight: 700; border-radius: 6px; padding: 8px 18px; white-space: nowrap; }
 .add:hover:enabled { background: var(--tint); }
+/* 空白頁的插畫：紙張＝選擇檔案、寶箱＝選擇資料夾 */
+.hero-pick { position: relative; display: none; }
+.drop.empty .hero-pick { display: block; }
+.hero .h-files, .hero .h-box { cursor: pointer; }
+.hero .h-files { transition: translate .18s ease; }
+.hero .h-box { transition: filter .18s ease; }
+.hero .h-files:hover { translate: 0 -5px; }
+.hero .h-box:hover { filter: brightness(1.08); }
+.hero-tip { position: absolute; left: 50%; translate: -50% 4px; z-index: 2; pointer-events: none; opacity: 0; transition: opacity .15s ease, translate .15s ease;
+  padding: 4px 10px; border-radius: 6px; background: var(--ink); color: var(--panel); font-size: 13px; font-weight: 700; line-height: 1.35; text-align: center; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / .18); }
+.hero-tip .i18n { display: block; margin: 0; font-weight: 400; font-size: .85em; opacity: .8; }
+.hero-tip.tip-files { top: -14px; }
+.hero-tip.tip-box { bottom: 2px; }
+.hero-pick:has(.h-files:hover) .tip-files, .hero-pick:has(.h-box:hover) .tip-box { opacity: 1; translate: -50% 0; }
+.pickbar:has(.h-files:hover) #add:enabled, .pickbar:has(.h-box:hover) #addDir:enabled { background: var(--tint); }
+@media (prefers-reduced-motion: reduce) { .hero .h-files, .hero-tip { transition: none; } }
 .plain { background: none; border: 0; color: var(--soft); padding: 6px; border-radius: 4px; white-space: nowrap; }
 .plain:hover:enabled { color: var(--ink); background: var(--tint); }
 

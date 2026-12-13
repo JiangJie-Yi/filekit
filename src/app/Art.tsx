@@ -3,5 +3,5 @@ import hero from '../styles/art-hero.svg';
 import logo from '../styles/art-logo.svg';
 
 const ART = { hero, logo };
-export const Art = ({ name }: { name: keyof typeof ART }) =>
-  <span style={{ display: 'contents' }} dangerouslySetInnerHTML={{ __html: ART[name].trim() }} />;
+export const Art = ({ name, onClick }: { name: keyof typeof ART; onClick?: (e: React.MouseEvent) => void }) =>
+  <span style={{ display: 'contents' }} onClick={onClick} dangerouslySetInnerHTML={{ __html: ART[name].trim() }} />;

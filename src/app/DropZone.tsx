@@ -41,7 +41,17 @@ export function DropZone() {
     <section id="drop" ref={drop} className={`drop${empty ? ' empty' : ''}${s.over && !s.running ? ' over' : ''}`} aria-label="檔案">
       <FileList />
       <div className="pickbar">
-        <Art name="hero" />
+        {/* 插畫也是按鈕：點紙張＝選擇檔案，點寶箱＝選擇資料夾；滑過去有提示，下面對應的按鈕也一起亮（鍵盤與讀屏照樣用下面的按鈕） */}
+        <div className="hero-pick">
+          <Art name="hero" onClick={e => {
+            if (off) return;
+            const t = e.target as Element;
+            if (t.closest('.h-files')) file.current.click();
+            else if (t.closest('.h-box')) dir.current.click();
+          }} />
+          <span className="hero-tip tip-files" aria-hidden="true"><T>選擇檔案</T></span>
+          <span className="hero-tip tip-box" aria-hidden="true"><T>選擇資料夾</T></span>
+        </div>
         <button id="add" className="add" type="button" disabled={off} onClick={() => file.current.click()}><T>選擇檔案</T></button>
         <button id="addDir" className="add" type="button" disabled={off} onClick={() => dir.current.click()}><T>選擇資料夾</T></button>
         <span id="hint" className="hint"><T>{empty ? '或把任何檔案、資料夾拖到這裡' : '也可以把檔案拖進來'}</T></span>

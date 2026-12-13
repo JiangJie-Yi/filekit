@@ -24,10 +24,10 @@ const hero = `<svg class="hero" viewBox="30 14 190 146" aria-hidden="true" focus
 <path fill="var(--art-bg)" d="M38 92 C30 52 70 20 122 22 C176 24 214 52 206 98 C200 136 160 150 116 148 C70 146 44 128 38 92 Z"/>
 <ellipse cx="120" cy="153" rx="68" ry="5.5" fill="var(--char)" opacity=".14"/>
 <g filter="url(#aw)" stroke="var(--char)" stroke-width="3.2" ${INK}>
-  <path fill="var(--art-soft)" d="M62 88 L55 50 Q120 37 185 50 L178 88 Z"/>
+  <g class="h-box"><path fill="var(--art-soft)" d="M62 88 L55 50 Q120 37 185 50 L178 88 Z"/>
   <path fill="none" stroke-width="2" d="M58 68 Q120 57 182 68"/>
   <path fill="var(--art-band)" stroke-width="2.4" d="M74 86 L69 46.5 L79 45 L84 86 Z M156 86 L161 45 L171 46.5 L166 86 Z"/>
-  <g class="h-p1"><g transform="rotate(-5 104 60)">
+  </g><g class="h-files"><g class="h-p1"><g transform="rotate(-5 104 60)">
     <path fill="var(--paper)" d="M80 98 L84 28 L126 31 L123 98 Z"/>
     <path fill="none" stroke-width="2.6" d="M93 43 L116 44.5 M92 52.5 L114 54 M91.5 62 L106 63"/>
   </g></g>
@@ -36,6 +36,7 @@ const hero = `<svg class="hero" viewBox="30 14 190 146" aria-hidden="true" focus
     <circle cx="151" cy="51" r="5" fill="var(--art-main)" stroke="none"/>
     <path fill="var(--art-soft)" stroke="none" d="M128 77 L139 61 L147 70 L152 65 L160 77 Z"/>
   </g></g>
+  </g><g class="h-box">
   <path fill="var(--art-wood)" d="M58 87 Q120 79 182 87 L175 144 Q120 150 65 144 Z"/>
   <path fill="var(--art-band)" stroke-width="2.6" d="M58 87 Q120 79 182 87 L181 97 Q120 90 59 97 Z"/>
   <path fill="none" stroke-width="2" d="M62 116 Q92 112 108 113.5 M132 113 Q160 112 178.5 115.5 M64.5 131 Q120 126 177 131"/>
@@ -44,7 +45,7 @@ const hero = `<svg class="hero" viewBox="30 14 190 146" aria-hidden="true" focus
   <circle cx="120" cy="99.5" r="2.6" fill="var(--char)" stroke="none"/><path d="M120 101 L120 106" stroke-width="2.4"/>
   <ellipse cx="99" cy="125" rx="4.5" ry="2" fill="none" stroke-width="1.6"/>
   <path fill="none" stroke-width="2" d="M140 142 L149 133 M147 142.5 L155 134.5 M154 142 L160 136"/>
-</g>
+</g></g>
 <g fill="var(--cream)"><circle cx="81" cy="101" r="1.7"/><circle cx="81.5" cy="139" r="1.7"/><circle cx="159.5" cy="101" r="1.7"/><circle cx="158.5" cy="139" r="1.7"/></g>
 <path fill="none" stroke="var(--cream)" stroke-width="1.6" stroke-linecap="round" opacity=".55" d="M134 121 L146 118.5 M137 125.5 L145 124 M94 137 L103 135.5"/>
 <path class="h-s h-s1" fill="var(--art-main)" d="${STAR(197, 36, 10)}"/><path class="h-s h-s2" fill="var(--art-main)" d="${STAR(46, 40, 7)}"/>
