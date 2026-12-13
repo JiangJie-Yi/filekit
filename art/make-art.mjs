@@ -231,9 +231,9 @@ const rules = [
   '/* 由 art/make-art.mjs 產生，請不要直接修改 */',
   palette.trim(),
   /* 動作卡片：左邊放圖示 */
-  '.action { padding-left: 82px; min-height: 80px; }',
-  '.action::before, .action::after { content: ""; position: absolute; left: 14px; top: 50%; width: 56px; height: 56px; translate: 0 -50%; pointer-events: none; mask: var(--m) center / contain no-repeat; }',
-  '.action::before { --m: var(--f); background: var(--art-soft); translate: 2px calc(-50% + 2px); }',
+  // 動作卡片的圖示在左上角（卡片的格線第一格），標題在右邊，說明在下面整列
+  '.action::before, .action::after { content: ""; grid-area: 1 / 1; align-self: center; width: 44px; height: 44px; pointer-events: none; mask: var(--m) center / contain no-repeat; }',
+  '.action::before { --m: var(--f); background: var(--art-soft); translate: 2px 2px; }',
   '.action::after { --m: var(--l); background: var(--ink); }',
   '.action:has(input:checked)::before { background: var(--art-main); }',
   ...Object.entries(icons).map(([k, v]) => `.action:has(input[value="${k}"]) { --f: ${url(fill(B, v.fill))}; --l: ${url(line(B, v.line))}; }`),

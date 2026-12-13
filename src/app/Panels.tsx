@@ -21,22 +21,25 @@ function useEvenCards(deps: unknown[]) {
       const cards = [...box.querySelectorAll<HTMLElement>('.action')];
       if (!cards.length || !box.offsetWidth) return;
       width = box.offsetWidth;
-      const want = cards.map(c => {
-        const body = c.querySelector<HTMLElement>('.a-body'), cs = getComputedStyle(c);
-        // 外框與留白 + 文字實際需要的高度；卡片本身有最小高度（放圖示）
-        const frame = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((a, k) => a + parseFloat(cs[k]), 0);
-        return Math.max(parseFloat(cs.minHeight) || 0, frame + body.scrollHeight);
-      });
+      // 暫時取消固定高度、不跟同列拉齊，量每張卡片原本要多高（同一輪排版內量完，畫面不會閃）
+      box.classList.add('measuring');
+      const want = cards.map(c => c.offsetHeight);
+      box.classList.remove('measuring');
       // 多欄時至少 200 px（字少的卡片內容上下置中）；手機單欄就用平均值，不讓卡片空太多
       const cols = getComputedStyle(box).gridTemplateColumns.split(' ').length;
       const avg = Math.ceil(want.reduce((a, b) => a + b, 0) / want.length);
       box.style.setProperty('--card-h', Math.max(avg, cols > 1 ? CARD_MIN : 0) + 'px');
+      for (const b of box.querySelectorAll<HTMLElement>('.a-body')) more(b);
     };
+    // 說明還沒捲到底時，下緣淡出，看得出下面還有字
+    const more = (b: HTMLElement) => b.classList.toggle('more', b.scrollTop + b.clientHeight < b.scrollHeight - 1);
+    const onScroll = (e: Event) => { const t = e.target as HTMLElement; if (t.classList?.contains('a-body')) more(t); };
+    box.addEventListener('scroll', onScroll, true);
     fit();
     const ro = new ResizeObserver(() => { if (box.offsetWidth !== width) fit(); });
     ro.observe(box);
     document.fonts?.ready.then(fit);
-    return () => ro.disconnect();
+    return () => { ro.disconnect(); box.removeEventListener('scroll', onScroll, true); };
   }, deps);
   return ref;
 }
@@ -53,8 +56,8 @@ export function ActionPicker() {
           return (
             <label key={k} className="action">
               <input type="radio" name="action" value={k} checked={k === s.action} disabled={s.running} onChange={() => choose(k)} />
+              <span className="a-title"><T>{def.title}</T></span>
               <span className="a-body">
-                <span className="a-title"><T>{def.title}</T></span>
                 <span className="a-desc"><T>{n < s.items.length ? `${def.desc}（${n} 個檔案適用）` : def.desc}</T></span>
               </span>
             </label>
