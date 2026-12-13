@@ -19,6 +19,10 @@ body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 "Micr
 body { overflow-x: clip; } /* 頂部列的底色延伸到整個視窗寬 */
 main { --top: 72px; --gap: 16px; --end: 24px; max-width: 1360px; margin: 0 auto; padding: 0 16px var(--end); }
 h1 { font-size: 22px; margin: 0; }
+/* 標題不換行；窄螢幕把 LOGO 和字縮小一點，再窄（300 px 以下）才省掉英文名 */
+h1 { white-space: nowrap; min-width: 0; }
+@media (max-width: 380px) { h1 { font-size: 19px; gap: 8px; } h1 .logo { width: 34px; height: 34px; } .top { gap: 10px; } }
+@media (max-width: 300px) { h1 .en { display: none; } }
 .top { position: sticky; top: 0; z-index: 20; height: var(--top); display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 0 0 var(--gap); }
 /* 捲動時內容不會從頂部列下面透出來；捲下去才出現底線與陰影 */
 .top::before { content: ''; position: absolute; inset: 0 calc(50% - 50vw); z-index: -1; background: var(--bg); border-bottom: 1px solid transparent; }
