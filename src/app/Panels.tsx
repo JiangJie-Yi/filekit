@@ -7,9 +7,10 @@ import { save, sizeText } from '../shared/dom';
 import { T, tip as tipText, en } from './i18n-react';
 
 /**
- * 動作卡片一樣高：取每張卡片內容所需高度的平均值，內容比較多的卡片在卡片裡上下捲動。
+ * 動作卡片一樣高：取每張卡片內容所需高度的平均值（多欄時至少 200 px），內容比較多的卡片在卡片裡上下捲動。
  * 寬度一變（換行數跟著變）或字型載好就重算。
  */
+const CARD_MIN = 200;
 function useEvenCards(deps: unknown[]) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -26,7 +27,10 @@ function useEvenCards(deps: unknown[]) {
         const frame = ['paddingTop', 'paddingBottom', 'borderTopWidth', 'borderBottomWidth'].reduce((a, k) => a + parseFloat(cs[k]), 0);
         return Math.max(parseFloat(cs.minHeight) || 0, frame + body.scrollHeight);
       });
-      box.style.setProperty('--card-h', Math.ceil(want.reduce((a, b) => a + b, 0) / want.length) + 'px');
+      // 多欄時至少 200 px（字少的卡片內容上下置中）；手機單欄就用平均值，不讓卡片空太多
+      const cols = getComputedStyle(box).gridTemplateColumns.split(' ').length;
+      const avg = Math.ceil(want.reduce((a, b) => a + b, 0) / want.length);
+      box.style.setProperty('--card-h', Math.max(avg, cols > 1 ? CARD_MIN : 0) + 'px');
     };
     fit();
     const ro = new ResizeObserver(() => { if (box.offsetWidth !== width) fit(); });
