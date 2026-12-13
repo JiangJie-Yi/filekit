@@ -2,6 +2,7 @@
 import { DATA_ACTIONS, DATA_TIPS, DATA_LABEL, dataKind, dataGuess, dataJobs, dataNeeds, dataLabel, setupDataOptions, showFont } from './data-ui';
 import type { Feature } from '../../app/types';
 import { Options } from './Options';
+import { Tools } from './Tools';
 
 export const data: Feature = {
   id: 'data',
@@ -15,5 +16,6 @@ export const data: Feature = {
   outLabel: dataLabel,
   preview: (it, { meta }) => { if (it.kind !== 'font') return false; showFont(it, meta); return true; },
   Options,
+  Tools,
   setup: setupDataOptions,
 };

@@ -96,11 +96,11 @@ export function Results() {
   );
 }
 
-/** 小工具（校驗碼、QR 碼）：按鈕與面板由資料功能放進來 */
+/** 小工具（校驗碼、QR 碼）：按鈕由各功能提供，打開後的面板由功能直接畫 */
 export const Tools = () => (
   <section id="tools" className="tools" aria-label="小工具">
     <h2 className="cap"><T>小工具</T></h2>
-    <div id="toolbtns" className="toolbtns"></div>
+    <div id="toolbtns" className="toolbtns">{FEATURES.map(f => f.Tools && <f.Tools key={f.id} />)}</div>
     <div id="toolpane" className="toolpane" hidden></div>
   </section>
 );

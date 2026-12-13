@@ -132,6 +132,8 @@ export interface Feature {
   previewStale?: (ctx: { from: string | null; to: string | null; selected: Item | null }) => boolean;
   /** 設定欄位 */
   Options?: (p: OptionProps) => ReactNode;
+  /** 頁面下方「小工具」的按鈕（不用先放檔案就能用的工具） */
+  Tools?: () => ReactNode;
   /** 設定欄位畫好後要接的事件（格式按鈕、記住設定等） */
   setup?: (redraw: () => void) => void;
   /** 每次畫面更新後（例如壓縮檔名稱跟著第一個檔案） */

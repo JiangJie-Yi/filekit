@@ -58,7 +58,6 @@ export function setupDataOptions(redraw: () => void) {
   const v = store('opt-tbom');
   if (v !== null && [...$('tbom').options].some(o => o.value === v)) $('tbom').value = v;
   $('tbom').addEventListener('change', () => { store('opt-tbom', $('tbom').value); redraw(); });
-  setupTools();
 }
 export const dataNeeds = () => ({ csvOut: pick.tformat === 'csv' });
 export const dataLabel = (action: string) => ({ table: TFORMATS[pick.tformat], md: MFORMATS[pick.mformat], font: FFORMATS[pick.ffmt]?.replace('／', '_') })[action];
@@ -187,27 +186,22 @@ function qrResult(name: string, text: string | null, error: string | null) {
 
 /* ---------- 小工具：不用先加入檔案 ---------- */
 
-const TOOLS = {
+export const TOOLS: Record<string, { title: string; desc: string }> = {
   hash: { title: '校驗碼', desc: '算出檔案的 MD5、SHA 並比對' },
   qrgen: { title: 'QR Code 產生', desc: '文字或網址做成 QR Code' },
   qrscan: { title: 'QR Code 讀取', desc: '從圖片讀出 QR Code' },
 };
 
+// 小工具的按鈕由 Tools.tsx 畫（第一張畫面就有，版面不會跳）；這裡負責打開後的面板
 let toolOpen: string | null = null;
-function setupTools() {
-  $('toolbtns').replaceChildren(...Object.entries(TOOLS).map(([k, t]) => {
-    const b = el('button', { type: 'button', className: 'toolbtn' }, el('span', { className: 't-title', textContent: t.title }), el('span', { className: 't-desc', textContent: t.desc }));
-    b.dataset.tool = k;
-    b.setAttribute('aria-expanded', 'false');
-    b.setAttribute('aria-controls', 'toolpane');
-    b.onclick = () => openTool(toolOpen === k ? null : k);
-    return b;
-  }));
-}
+const toolListeners = new Set<(k: string | null) => void>();
+/** 目前打開的小工具改變時通知（按鈕要顯示展開狀態） */
+export const onToolChange = (fn: (k: string | null) => void) => { toolListeners.add(fn); return () => { toolListeners.delete(fn); }; };
+export const openedTool = () => toolOpen;
 
-function openTool(k: string | null) {
+export function openTool(k: string | null) {
   toolOpen = k;
-  for (const b of document.querySelectorAll<HTMLElement>('.toolbtn')) b.setAttribute('aria-expanded', String(b.dataset.tool === k));
+  for (const fn of toolListeners) fn(k);
   const pane = $<HTMLElement>('toolpane');
   pane.hidden = !k;
   pane.replaceChildren();
